@@ -1,85 +1,96 @@
-import { ClipboardPaste, FileUp, KeyRound, Share2 } from "lucide-react";
+"use client";
+
+import { KeyRound, LogIn, Share2 } from "lucide-react";
+import { useAuthActions } from "@/features/clipboard/service/useClipboardWorkspace";
+
+type HomeShellViewProps = {
+  googleAuthEnabled: boolean;
+  devAuthEnabled: boolean;
+};
 
 /**
- * 초기 셸 화면을 위한 최소 아이콘 중심 뷰.
- * 미연결 상호작용 동작은 후속 기능 대기 상태로 명시한다.
+ * Minimal authentication gate shown to unauthenticated visitors.
  */
-export function HomeShellView() {
+export function HomeShellView({
+  googleAuthEnabled,
+  devAuthEnabled,
+}: HomeShellViewProps) {
+  const { busy, error, signInWithGoogle, signInDev } = useAuthActions();
+
   return (
-    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-between px-6 py-12">
+    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-between px-6 py-12">
       <header className="flex items-center justify-between border-b border-neutral-200 pb-4">
         <div className="flex items-center gap-2.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-neutral-900 text-white">
             <Share2 className="h-4 w-4" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold tracking-tight text-neutral-900">
+            <h1 className="text-base font-semibold tracking-tight text-neutral-900">
               dropbay
             </h1>
-            <p className="text-xs text-neutral-500">
-              빠른 클립보드·파일 전송
-            </p>
+            <p className="text-xs text-neutral-500">내 기기 클립보드 · 파일 전송</p>
           </div>
         </div>
-        <span className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-medium text-neutral-600">
-          기본 골격 준비됨
-        </span>
       </header>
 
-      <section className="my-10 space-y-6">
-        <div className="rounded-2xl border border-dashed border-neutral-300 bg-neutral-50/70 p-8 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-white shadow-xs">
-            <ClipboardPaste
-              className="h-6 w-6 text-neutral-700"
-              aria-hidden="true"
-            />
+      <section className="my-10 space-y-4">
+        <div className="rounded-2xl border border-neutral-200 bg-white p-6 text-center shadow-xs">
+          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-100 text-neutral-700">
+            <LogIn className="h-5 w-5" aria-hidden="true" />
           </div>
-          <h2 className="text-base font-medium text-neutral-900">
-            텍스트 붙여넣기 또는 파일 올리기
+          <h2 className="text-sm font-semibold text-neutral-900">
+            로그인하여 기기 간 클립보드 동기화
           </h2>
-          <p className="mt-1 text-sm text-neutral-500">
-            업로드·실시간 동기화 기능은 2단계 준비 중입니다.
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              disabled
-              aria-disabled="true"
-              className="inline-flex cursor-not-allowed items-center gap-2 rounded-lg border border-neutral-200 bg-white px-4 py-2 text-sm font-medium text-neutral-400"
-            >
-              <FileUp className="h-4 w-4" aria-hidden="true" />
-              파일 선택 (2단계 준비 중)
-            </button>
+
+          <div className="mt-5 space-y-2.5">
+            {googleAuthEnabled ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-neutral-800 disabled:opacity-50"
+              >
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+                Google로 계속하기
+              </button>
+            ) : (
+              <p className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-xs text-neutral-500">
+                Google OAuth 설정이 아직 구성되지 않았습니다.
+              </p>
+            )}
+
+            {devAuthEnabled && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void signInDev()}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white px-4 py-2 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-50 disabled:opacity-50"
+              >
+                테스트 세션으로 로그인
+              </button>
+            )}
           </div>
+
+          {error && (
+            <p role="alert" className="mt-3 text-xs text-rose-600">
+              {error}
+            </p>
+          )}
         </div>
 
-        <div className="rounded-2xl border border-neutral-200 bg-white p-6">
-          <div className="flex items-center gap-2 text-sm font-medium text-neutral-800">
-            <KeyRound className="h-4 w-4 text-neutral-500" aria-hidden="true" />
-            6자리 코드로 받기
-          </div>
-          <div className="mt-3 flex gap-2">
-            <input
-              type="text"
-              disabled
-              aria-label="6자리 공유 코드"
-              placeholder="2단계 준비 중"
-              className="w-full cursor-not-allowed rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-sm text-neutral-400"
-            />
-            <button
-              type="button"
-              disabled
-              aria-disabled="true"
-              className="shrink-0 cursor-not-allowed rounded-lg bg-neutral-200 px-4 py-2 text-sm font-medium text-neutral-500"
-            >
-              열기 (2단계 준비 중)
-            </button>
+        <div className="rounded-2xl border border-neutral-200 bg-neutral-50/70 p-4">
+          <div className="flex items-center justify-between text-xs text-neutral-500">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+              공유 코드 받기
+            </span>
+            <span>3단계 준비 중</span>
           </div>
         </div>
       </section>
 
-      <footer className="border-t border-neutral-200 pt-4 text-xs text-neutral-500">
-        dropbay · 상태 확인: <code className="font-mono">/api/health</code>
+      <footer className="border-t border-neutral-200 pt-4 text-center text-xs text-neutral-400">
+        dropbay
       </footer>
     </main>
   );
