@@ -54,6 +54,10 @@ export async function GET(request: Request) {
       };
 
       cleanup = teardown;
+      if (request.signal.aborted) {
+        teardown();
+        return;
+      }
       request.signal.addEventListener("abort", teardown);
       safeEnqueue(": connected\n\n");
     },

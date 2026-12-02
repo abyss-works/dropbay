@@ -170,7 +170,7 @@ export async function presignUserUpload(
   const { fileName, mimeType, declaredSize } = parsed.data;
   const itemId = randomUUID();
   const safeName = sanitizeDownloadFilename(fileName);
-  const objectKey = `users/${ownerId}/items/${itemId}/${safeName}`;
+  const objectKey = `u/${ownerId}/${itemId}`;
   const now = new Date();
   const expiresAt = computeExpiresAt(now, LIMITS.DEFAULT_AUTH_TTL_MS);
 
@@ -190,6 +190,7 @@ export async function presignUserUpload(
     return fail(413, "QUOTA_EXCEEDED", "계정 저장 용량(2GB)을 초과했습니다.");
   }
 
+  let uploadId: string | null = null;
   try {
     if (!shouldUseMultipart(declaredSize)) {
       const uploadUrl = await presignPutObject({
@@ -207,10 +208,11 @@ export async function presignUserUpload(
       });
     }
 
-    const uploadId = await createMultipartUpload({
+    const createdUploadId = await createMultipartUpload({
       key: objectKey,
       contentType: mimeType,
     });
+    uploadId = createdUploadId;
     const partCount = computeMultipartPartCount(
       declaredSize,
       LIMITS.MULTIPART_PART_SIZE_BYTES,
@@ -220,7 +222,7 @@ export async function presignUserUpload(
         const partNumber = index + 1;
         const uploadUrl = await presignUploadPart({
           key: objectKey,
-          uploadId,
+          uploadId: createdUploadId,
           partNumber,
           expiresInSeconds: 3600,
         });
@@ -231,12 +233,15 @@ export async function presignUserUpload(
     return ok({
       itemId,
       mode: "multipart",
-      uploadId,
+      uploadId: createdUploadId,
       partSizeBytes: LIMITS.MULTIPART_PART_SIZE_BYTES,
       parts,
       expiresAt: expiresAt ? expiresAt.toISOString() : null,
     });
   } catch (error) {
+    if (uploadId) {
+      await abortMultipartUpload({ key: objectKey, uploadId }).catch(() => undefined);
+    }
     await markOwnedItemDeleted(itemId, ownerId).catch(() => undefined);
     throw error;
   }
@@ -264,12 +269,44 @@ export async function completeUserUpload(
     return fail(404, "NOT_FOUND", "대기 중인 업로드 항목을 찾을 수 없습니다.");
   }
 
-  if (parsed.data.uploadId && parsed.data.parts) {
-    await completeMultipartUpload({
-      key: item.objectKey,
-      uploadId: parsed.data.uploadId,
-      parts: parsed.data.parts,
-    });
+  const expectsMultipart = shouldUseMultipart(item.declaredSize);
+  const hasUploadId = parsed.data.uploadId !== undefined;
+  const hasParts = parsed.data.parts !== undefined;
+
+  if (expectsMultipart && (!hasUploadId || !hasParts)) {
+    return fail(
+      400,
+      "VALIDATION_ERROR",
+      "멀티파트 업로드 완료에는 uploadId와 parts가 필요합니다.",
+    );
+  }
+  if (!expectsMultipart && (hasUploadId || hasParts)) {
+    return fail(
+      400,
+      "VALIDATION_ERROR",
+      "단일 업로드 완료에는 uploadId나 parts를 전달할 수 없습니다.",
+    );
+  }
+
+  if (expectsMultipart && parsed.data.uploadId && parsed.data.parts) {
+    try {
+      await completeMultipartUpload({
+        key: item.objectKey,
+        uploadId: parsed.data.uploadId,
+        parts: parsed.data.parts,
+      });
+    } catch {
+      await abortMultipartUpload({
+        key: item.objectKey,
+        uploadId: parsed.data.uploadId,
+      }).catch(() => undefined);
+      await markOwnedItemDeleted(itemId, ownerId).catch(() => undefined);
+      return fail(
+        409,
+        "MULTIPART_COMPLETE_FAILED",
+        "멀티파트 업로드를 완료할 수 없습니다.",
+      );
+    }
   }
 
   const head = await headObjectMetadata(item.objectKey);

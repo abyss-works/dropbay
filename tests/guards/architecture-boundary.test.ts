@@ -259,17 +259,19 @@ describe("architecture boundary guard", () => {
       }
     }
 
-    for (const file of listTsFiles("src/platform/adapters")) {
-      const content = fs.readFileSync(path.join(ROOT, file), "utf8");
-      const imports = extractImports(content);
-      for (const rawSpec of imports) {
-        const spec = resolveImportSpecifier(file, rawSpec);
-        const allowed =
-          spec.startsWith("@/platform/") || spec.startsWith("@/domain/");
-        expect(
-          allowed,
-          `${file} must only import from @/platform/* or @/domain/* (found "${rawSpec}")`,
-        ).toBe(true);
+    for (const platformDir of ["src/platform/adapters", "src/platform/api"]) {
+      for (const file of listTsFiles(platformDir)) {
+        const content = fs.readFileSync(path.join(ROOT, file), "utf8");
+        const imports = extractImports(content);
+        for (const rawSpec of imports) {
+          const spec = resolveImportSpecifier(file, rawSpec);
+          const allowed =
+            spec.startsWith("@/platform/") || spec.startsWith("@/domain/");
+          expect(
+            allowed,
+            `${file} must only import from @/platform/* or @/domain/* (found "${rawSpec}")`,
+          ).toBe(true);
+        }
       }
     }
   });

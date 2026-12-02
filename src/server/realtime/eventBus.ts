@@ -6,6 +6,7 @@ import { getEnv } from "../config/env";
 import { getPool } from "../db/client";
 
 const PG_CHANNEL = "dropbay_items";
+const PG_NOTIFY_MAX_BYTES = 7500;
 const BASE_RECONNECT_MS = 500;
 const MAX_RECONNECT_MS = 15_000;
 
@@ -128,11 +129,15 @@ export async function publishItemEvent(
   ownerId: string,
   event: RealtimeItemEvent,
 ): Promise<void> {
-  const payload: NotifyPayload = { ownerId, event };
-  await getPool().query("SELECT pg_notify($1, $2)", [
-    PG_CHANNEL,
-    JSON.stringify(payload),
-  ]);
+  const rawPayload = JSON.stringify({ ownerId, event } satisfies NotifyPayload);
+  const payload =
+    Buffer.byteLength(rawPayload, "utf8") > PG_NOTIFY_MAX_BYTES
+      ? JSON.stringify({
+          ownerId,
+          event: { type: "resync" },
+        } satisfies NotifyPayload)
+      : rawPayload;
+  await getPool().query("SELECT pg_notify($1, $2)", [PG_CHANNEL, payload]);
 }
 
 /**
