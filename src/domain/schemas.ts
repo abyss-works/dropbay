@@ -41,12 +41,78 @@ export const redeemShareCodeSchema = z.object({
   pin: z.string().regex(/^\d{4,8}$/).optional(),
 });
 
+export const anonTextDropSchema = z.object({
+  textBody: z.string().min(1),
+  turnstileToken: z.string().optional(),
+});
+
+export const anonPresignUploadSchema = z.object({
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().min(1).max(255),
+  declaredSize: z.number().int().positive().max(LIMITS.ANON_FILE_MAX_BYTES),
+  turnstileToken: z.string().optional(),
+});
+
+export const anonCompleteUploadSchema = z.object({
+  uploadToken: z.string().min(1),
+});
+
+export const accessLinkShareSchema = z.object({
+  pin: z.string().regex(/^\d{4,8}$/).optional(),
+});
+
 export type CreateTextItemInput = z.infer<typeof createTextItemSchema>;
 export type PresignUploadInput = z.infer<typeof presignUploadSchema>;
 export type CompleteUploadInput = z.infer<typeof completeUploadSchema>;
 export type AbortUploadInput = z.infer<typeof abortUploadSchema>;
 export type CreateShareInput = z.infer<typeof createShareSchema>;
 export type RedeemShareCodeInput = z.infer<typeof redeemShareCodeSchema>;
+export type AnonTextDropInput = z.infer<typeof anonTextDropSchema>;
+export type AnonPresignUploadInput = z.infer<typeof anonPresignUploadSchema>;
+export type AnonCompleteUploadInput = z.infer<typeof anonCompleteUploadSchema>;
+export type AccessLinkShareInput = z.infer<typeof accessLinkShareSchema>;
+
+export type ShareSummaryDto = {
+  id: string;
+  itemId: string;
+  mode: "code" | "link";
+  hasPin: boolean;
+  maxDownloads: number | null;
+  downloadCount: number;
+  expiresAt: string | null;
+  createdAt: string;
+};
+
+export type CreatedShareDto = ShareSummaryDto & {
+  code?: string;
+  token?: string;
+  shareUrl?: string;
+};
+
+export type PublicShareMetaDto = {
+  status: "active" | "expired" | "revoked" | "not_found";
+  requiresPin: boolean;
+  kind: "text" | "file" | null;
+  fileName: string | null;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  isInlinePreview: boolean;
+  expiresAt: string | null;
+  remainingDownloads: number | null;
+};
+
+export type RedeemedShareDto = {
+  kind: "text" | "file";
+  textBody: string | null;
+  fileName: string | null;
+  mimeType: string | null;
+  sizeBytes: number;
+  isInlinePreview: boolean;
+  downloadUrl: string | null;
+  previewUrl: string | null;
+  expiresAt: string | null;
+  remainingDownloads: number | null;
+};
 
 export type ItemDto = {
   id: string;

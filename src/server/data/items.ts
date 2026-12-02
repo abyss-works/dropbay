@@ -145,6 +145,82 @@ export async function getOwnedItemById(
 }
 
 /**
+ * Fetches a single item by ID regardless of owner.
+ */
+export async function getItemById(id: string): Promise<ItemRow | null> {
+  const [row] = await getDb()
+    .select()
+    .from(items)
+    .where(eq(items.id, id))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Creates an active anonymous text item (ownerId is null).
+ */
+export async function createAnonActiveTextItem(params: {
+  textBody: string;
+  declaredSize: number;
+  expiresAt: Date;
+}): Promise<ItemRow> {
+  return createItem({
+    ownerId: null,
+    kind: "text",
+    textBody: params.textBody,
+    declaredSize: params.declaredSize,
+    verifiedSize: params.declaredSize,
+    status: "active",
+    expiresAt: params.expiresAt,
+  });
+}
+
+/**
+ * Creates a pending anonymous file item (ownerId is null).
+ */
+export async function createAnonPendingFileItem(params: {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  declaredSize: number;
+  objectKey: string;
+  expiresAt: Date;
+}): Promise<ItemRow> {
+  return createItem({
+    id: params.id,
+    ownerId: null,
+    kind: "file",
+    fileName: params.fileName,
+    mimeType: params.mimeType,
+    declaredSize: params.declaredSize,
+    objectKey: params.objectKey,
+    status: "pending",
+    expiresAt: params.expiresAt,
+  });
+}
+
+/**
+ * Promotes a pending anonymous file item to active with its verified size.
+ */
+export async function confirmAnonUpload(
+  id: string,
+  verifiedSize: number,
+): Promise<ItemRow | null> {
+  const [updated] = await getDb()
+    .update(items)
+    .set({ status: "active", verifiedSize })
+    .where(
+      and(
+        eq(items.id, id),
+        isNull(items.ownerId),
+        eq(items.status, "pending"),
+      ),
+    )
+    .returning();
+  return updated ?? null;
+}
+
+/**
  * Returns total bytes occupied by active and non-expired pending items for an owner.
  */
 export async function getOwnerUsedBytes(
