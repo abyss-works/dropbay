@@ -64,6 +64,24 @@ describe("validateUploadCandidate", () => {
         sizeBytes: LIMITS.ANON_TEXT_MAX_BYTES + 1,
       }),
     ).toEqual({ ok: false, error: "SIZE_LIMIT_EXCEEDED" });
+
+    const exact20KbUtf8 = "a".repeat(LIMITS.ANON_TEXT_MAX_BYTES);
+    expect(
+      validateUploadCandidate({
+        authenticated: false,
+        kind: "text",
+        sizeBytes: getUtf8ByteLength(exact20KbUtf8),
+      }),
+    ).toEqual({ ok: true, value: undefined });
+
+    const multiByteOver20Kb = "가".repeat(Math.ceil(LIMITS.ANON_TEXT_MAX_BYTES / 3) + 1);
+    expect(
+      validateUploadCandidate({
+        authenticated: false,
+        kind: "text",
+        sizeBytes: getUtf8ByteLength(multiByteOver20Kb),
+      }),
+    ).toEqual({ ok: false, error: "SIZE_LIMIT_EXCEEDED" });
   });
 
   it("enforces authenticated file limit at 2GB", () => {
@@ -133,9 +151,25 @@ describe("normalizeShareCode", () => {
       ok: true,
       value: "AB12CD",
     });
+    expect(normalizeShareCode("000 000")).toEqual({
+      ok: true,
+      value: "000000",
+    });
+    expect(normalizeShareCode("z9z-9z9")).toEqual({
+      ok: true,
+      value: "Z9Z9Z9",
+    });
   });
 
   it("rejects malformed share codes", () => {
+    expect(normalizeShareCode("")).toEqual({
+      ok: false,
+      error: "INVALID_SHARE_CODE",
+    });
+    expect(normalizeShareCode("---")).toEqual({
+      ok: false,
+      error: "INVALID_SHARE_CODE",
+    });
     expect(normalizeShareCode("12345")).toEqual({
       ok: false,
       error: "INVALID_SHARE_CODE",

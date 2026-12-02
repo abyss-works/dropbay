@@ -119,15 +119,22 @@ export async function headObjectMetadata(key: string): Promise<{
 }
 
 /**
- * Deletes an object from storage (idempotent).
+ * Deletes an object from storage (idempotent for missing objects).
  */
 export async function deleteStoredObject(key: string): Promise<void> {
-  await getS3Client().send(
-    new DeleteObjectCommand({
-      Bucket: getEnv().S3_BUCKET,
-      Key: key,
-    }),
-  );
+  try {
+    await getS3Client().send(
+      new DeleteObjectCommand({
+        Bucket: getEnv().S3_BUCKET,
+        Key: key,
+      }),
+    );
+  } catch (error: unknown) {
+    if (isNotFoundError(error)) {
+      return;
+    }
+    throw error;
+  }
 }
 
 /**

@@ -3,6 +3,7 @@ import {
   findExpiredOrStalePendingItems,
   markItemCleaned,
 } from "@/server/data/items";
+import { revokeExpiredShares } from "@/server/data/shares";
 import { closeDb } from "@/server/db/client";
 import { deleteStoredObject } from "@/server/storage/objectStorage";
 
@@ -36,7 +37,11 @@ async function main() {
     }
   }
 
-  console.log(`Cleanup completed. Cleaned items: ${cleanedCount}`);
+  const revokedSharesCount = await revokeExpiredShares(now);
+
+  console.log(
+    `Cleanup completed. Cleaned items: ${cleanedCount}, Revoked shares: ${revokedSharesCount}`,
+  );
 }
 
 main()
