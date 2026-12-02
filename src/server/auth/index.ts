@@ -21,9 +21,6 @@ function createAuth() {
       provider: "pg",
       schema,
     }),
-    emailAndPassword: {
-      enabled: true,
-    },
     ...(hasGoogle
       ? {
           socialProviders: {

@@ -27,8 +27,11 @@ function listTsFiles(dir: string): string[] {
 
 function extractImports(content: string): string[] {
   const imports: string[] = [];
-  const staticRegex = /\b(?:import|export)\b[\s\S]*?\bfrom\s+["']([^"']+)["']/g;
+  const staticRegex =
+    /^\s*(?:import|export)\b(?:(?!\bfrom\b)[\s\S])*?\bfrom\s+["']([^"']+)["']/gm;
   const sideEffectRegex = /^\s*import\s+["']([^"']+)["']/gm;
+  const dynamicImportRegex = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+  const requireRegex = /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g;
 
   for (const match of content.matchAll(staticRegex)) {
     if (match[1]) imports.push(match[1]);
@@ -36,7 +39,26 @@ function extractImports(content: string): string[] {
   for (const match of content.matchAll(sideEffectRegex)) {
     if (match[1]) imports.push(match[1]);
   }
+  for (const match of content.matchAll(dynamicImportRegex)) {
+    if (match[1]) imports.push(match[1]);
+  }
+  for (const match of content.matchAll(requireRegex)) {
+    if (match[1]) imports.push(match[1]);
+  }
   return imports;
+}
+
+function resolveImportSpecifier(importerFile: string, spec: string): string {
+  if (!spec.startsWith("./") && !spec.startsWith("../")) {
+    return spec;
+  }
+  const normalized = path.posix.normalize(
+    path.posix.join(path.posix.dirname(importerFile), spec),
+  );
+  if (normalized.startsWith("src/")) {
+    return `@/${normalized.slice("src/".length)}`;
+  }
+  return normalized;
 }
 
 describe("architecture boundary guard", () => {
@@ -59,11 +81,12 @@ describe("architecture boundary guard", () => {
     for (const file of listTsFiles("src/domain")) {
       const content = fs.readFileSync(path.join(ROOT, file), "utf8");
       const imports = extractImports(content);
-      for (const spec of imports) {
+      for (const rawSpec of imports) {
+        const spec = resolveImportSpecifier(file, rawSpec);
         const violated = forbiddenPrefixes.some(
           (prefix) => spec === prefix || spec.startsWith(prefix),
         );
-        expect(violated, `${file} must not import "${spec}"`).toBe(false);
+        expect(violated, `${file} must not import "${rawSpec}"`).toBe(false);
       }
     }
   });
@@ -82,11 +105,42 @@ describe("architecture boundary guard", () => {
     for (const file of listTsFiles("src/presentation")) {
       const content = fs.readFileSync(path.join(ROOT, file), "utf8");
       const imports = extractImports(content);
-      for (const spec of imports) {
+      for (const rawSpec of imports) {
+        const spec = resolveImportSpecifier(file, rawSpec);
         const violated = forbiddenPrefixes.some(
           (prefix) => spec === prefix || spec.startsWith(prefix),
         );
-        expect(violated, `${file} must not import "${spec}"`).toBe(false);
+        expect(violated, `${file} must not import "${rawSpec}"`).toBe(false);
+      }
+    }
+  });
+
+  it("forbids src/server/ references in 'use client' files", () => {
+    const forbiddenPrefixes = [
+      "@/server/",
+      "server-only",
+      "drizzle-orm",
+      "pg",
+      "ioredis",
+      "@aws-sdk/",
+      "better-auth",
+    ];
+
+    for (const file of listTsFiles("src")) {
+      const content = fs.readFileSync(path.join(ROOT, file), "utf8");
+      if (!/^\s*["']use client["']\s*;?/m.test(content)) {
+        continue;
+      }
+      const imports = extractImports(content);
+      for (const rawSpec of imports) {
+        const spec = resolveImportSpecifier(file, rawSpec);
+        const violated = forbiddenPrefixes.some(
+          (prefix) => spec === prefix || spec.startsWith(prefix),
+        );
+        expect(
+          violated,
+          `'use client' file ${file} must not reference "${rawSpec}"`,
+        ).toBe(false);
       }
     }
   });

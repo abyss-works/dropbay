@@ -4,7 +4,17 @@ import { getEnv } from "../config/env";
 
 let valkeyClient: Redis | null = null;
 
+function resetValkeyClient(): void {
+  if (valkeyClient) {
+    valkeyClient.disconnect();
+    valkeyClient = null;
+  }
+}
+
 function getValkeyClient(): Redis {
+  if (valkeyClient && valkeyClient.status === "end") {
+    valkeyClient = null;
+  }
   if (!valkeyClient) {
     valkeyClient = new Redis(getEnv().VALKEY_URL, {
       lazyConnect: true,
@@ -22,7 +32,7 @@ function getValkeyClient(): Redis {
 
 /**
  * Pings Valkey and returns whether the cache is reachable.
- * Never throws; failures are treated as degraded (fail-open).
+ * Never throws; failures are treated as degraded (fail-open) and allow recovery on subsequent calls.
  */
 export async function pingValkey(): Promise<boolean> {
   try {
@@ -33,6 +43,9 @@ export async function pingValkey(): Promise<boolean> {
     const pong = await client.ping();
     return pong === "PONG";
   } catch {
+    if (valkeyClient?.status === "end") {
+      resetValkeyClient();
+    }
     return false;
   }
 }

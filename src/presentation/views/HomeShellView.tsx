@@ -1,8 +1,8 @@
 import { ClipboardPaste, FileUp, KeyRound, Share2 } from "lucide-react";
 
 /**
- * Minimal icon-centric shell for Slice 1.
- * Unwired interactive actions are explicitly marked as Slice 2 pending.
+ * 초기 셸 화면을 위한 최소 아이콘 중심 뷰.
+ * 미연결 상호작용 동작은 후속 기능 대기 상태로 명시한다.
  */
 export function HomeShellView() {
   return (

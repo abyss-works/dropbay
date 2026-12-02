@@ -68,8 +68,27 @@ export async function presignGetObject(params: {
   });
 }
 
+function isNotFoundError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const err = error as {
+    name?: string;
+    Code?: string;
+    $metadata?: { httpStatusCode?: number };
+  };
+  return (
+    err.name === "NotFound" ||
+    err.name === "NoSuchKey" ||
+    err.Code === "NotFound" ||
+    err.Code === "NoSuchKey" ||
+    err.$metadata?.httpStatusCode === 404
+  );
+}
+
 /**
  * Reads object metadata (content length and ETag) via HEAD request.
+ * Returns null only when the object does not exist (404 / NotFound / NoSuchKey).
  */
 export async function headObjectMetadata(key: string): Promise<{
   contentLength: number;
@@ -86,8 +105,11 @@ export async function headObjectMetadata(key: string): Promise<{
       contentLength: res.ContentLength ?? 0,
       etag: res.ETag ?? null,
     };
-  } catch {
-    return null;
+  } catch (error: unknown) {
+    if (isNotFoundError(error)) {
+      return null;
+    }
+    throw error;
   }
 }
 

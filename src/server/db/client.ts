@@ -1,4 +1,5 @@
 import "server-only";
+import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { getEnv } from "../config/env";
@@ -27,6 +28,18 @@ export function getDb(): NodePgDatabase<typeof schema> {
     dbInstance = drizzle(getPool(), { schema });
   }
   return dbInstance;
+}
+
+/**
+ * Executes a lightweight query to verify PostgreSQL connectivity.
+ */
+export async function pingDb(): Promise<boolean> {
+  try {
+    await getDb().execute(sql`SELECT 1`);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

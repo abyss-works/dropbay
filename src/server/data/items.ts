@@ -15,7 +15,7 @@ export async function createItem(input: NewItemRow): Promise<ItemRow> {
 }
 
 /**
- * Marks a pending item as ready with its verified object size.
+ * Marks a pending item as active with its verified object size.
  */
 export async function confirmItemReady(
   id: string,
@@ -23,7 +23,7 @@ export async function confirmItemReady(
 ): Promise<ItemRow | null> {
   const [updated] = await getDb()
     .update(items)
-    .set({ status: "ready", verifiedSize })
+    .set({ status: "active", verifiedSize })
     .where(and(eq(items.id, id), eq(items.status, "pending")))
     .returning();
   return updated ?? null;
@@ -43,7 +43,7 @@ export async function findExpiredOrStalePendingItems(
     .where(
       or(
         and(
-          or(eq(items.status, "ready"), eq(items.status, "pending")),
+          or(eq(items.status, "active"), eq(items.status, "pending")),
           isNotNull(items.expiresAt),
           lt(items.expiresAt, now),
         ),
@@ -66,7 +66,7 @@ export async function markItemCleaned(
     .where(
       and(
         eq(items.id, id),
-        or(eq(items.status, "ready"), eq(items.status, "pending")),
+        or(eq(items.status, "active"), eq(items.status, "pending")),
       ),
     )
     .returning();

@@ -6,14 +6,14 @@ export const items = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     ownerId: text("owner_id").references(() => user.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["text", "file", "image"] }).notNull(),
+    kind: text("kind", { enum: ["text", "file"] }).notNull(),
     textBody: text("text_body"),
     fileName: text("file_name"),
     mimeType: text("mime_type"),
     declaredSize: bigint("declared_size", { mode: "number" }).notNull(),
     verifiedSize: bigint("verified_size", { mode: "number" }),
     objectKey: text("object_key"),
-    status: text("status", { enum: ["pending", "ready", "expired", "deleted"] })
+    status: text("status", { enum: ["pending", "active", "expired", "deleted"] })
       .notNull()
       .default("pending"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),

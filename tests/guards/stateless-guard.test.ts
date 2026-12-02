@@ -38,7 +38,7 @@ describe("stateless runtime guard", () => {
     }
   });
 
-  it("forbids in-memory Map stores in src/server/ and src/app/", () => {
+  it("forbids mutable in-memory Map and Set stores in src/server/ and src/app/", () => {
     for (const file of srcFiles) {
       if (!file.startsWith("src/server/") && !file.startsWith("src/app/")) {
         continue;
@@ -47,6 +47,15 @@ describe("stateless runtime guard", () => {
       expect(
         /\bnew\s+Map\s*\(/.test(content),
         `${file} must not keep mutable in-memory Map state`,
+      ).toBe(false);
+
+      const withoutConstSets = content.replace(
+        /\bconst\s+[A-Z][A-Z0-9_]*\s*(?::[^=]+)?=\s*new\s+Set\s*\(/g,
+        "",
+      );
+      expect(
+        /\bnew\s+Set\s*\(/.test(withoutConstSets),
+        `${file} must not keep mutable in-memory Set state`,
       ).toBe(false);
     }
   });

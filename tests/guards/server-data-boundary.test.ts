@@ -25,6 +25,38 @@ function listSrcFiles(dir = "src"): string[] {
   return results;
 }
 
+function isAllowedDbImportFile(file: string): boolean {
+  return (
+    file.startsWith("src/server/db/") ||
+    file.startsWith("src/server/data/") ||
+    file === "src/jobs/migrate.ts"
+  );
+}
+
+function hasDrizzleValueImport(content: string): boolean {
+  const valueFromRegex =
+    /^\s*import\s+(?!type\b)(?:(?!\bfrom\b)[\s\S])*?\bfrom\s+["']drizzle-orm(?:\/[^"']*)?["']/gm;
+  const sideEffectRegex = /^\s*import\s+["']drizzle-orm(?:\/[^"']*)?["']/m;
+  const dynamicOrRequireRegex =
+    /\b(?:import|require)\s*\(\s*["']drizzle-orm(?:\/[^"']*)?["']\s*\)/;
+  return (
+    valueFromRegex.test(content) ||
+    sideEffectRegex.test(content) ||
+    dynamicOrRequireRegex.test(content)
+  );
+}
+
+function hasPgImport(content: string): boolean {
+  const staticRegex = /\bfrom\s+["']pg["']/;
+  const sideEffectRegex = /^\s*import\s+["']pg["']/m;
+  const dynamicOrRequireRegex = /\b(?:import|require)\s*\(\s*["']pg["']\s*\)/;
+  return (
+    staticRegex.test(content) ||
+    sideEffectRegex.test(content) ||
+    dynamicOrRequireRegex.test(content)
+  );
+}
+
 describe("server data and infrastructure boundary guard", () => {
   const srcFiles = listSrcFiles();
 
@@ -50,13 +82,17 @@ describe("server data and infrastructure boundary guard", () => {
     }
   });
 
-  it("isolates pg pool creation to src/server/db/client.ts", () => {
+  it("restricts drizzle-orm value imports and pg imports to db/data/migrate", () => {
     for (const file of srcFiles) {
-      if (file === "src/server/db/client.ts") continue;
+      if (isAllowedDbImportFile(file)) continue;
       const content = fs.readFileSync(path.join(ROOT, file), "utf8");
       expect(
-        /\bfrom\s+["']pg["']/.test(content),
-        `${file} must not import pg directly`,
+        hasDrizzleValueImport(content),
+        `${file} must not value-import drizzle-orm outside db/data/migrate`,
+      ).toBe(false);
+      expect(
+        hasPgImport(content),
+        `${file} must not import pg outside db/data/migrate`,
       ).toBe(false);
     }
   });
@@ -69,6 +105,24 @@ describe("server data and infrastructure boundary guard", () => {
         /\.(insert|update|delete)\s*\(/.test(content),
         `${file} must not mutate DB tables outside src/server/data/`,
       ).toBe(false);
+    }
+  });
+
+  it("restricts items writes to src/server/data/items.ts and shares writes to src/server/data/shares.ts", () => {
+    for (const file of srcFiles) {
+      const content = fs.readFileSync(path.join(ROOT, file), "utf8");
+      if (file !== "src/server/data/items.ts") {
+        expect(
+          /\.(insert|update|delete)\s*\(\s*items\b/.test(content),
+          `${file} must not mutate items table outside src/server/data/items.ts`,
+        ).toBe(false);
+      }
+      if (file !== "src/server/data/shares.ts") {
+        expect(
+          /\.(insert|update|delete)\s*\(\s*shares\b/.test(content),
+          `${file} must not mutate shares table outside src/server/data/shares.ts`,
+        ).toBe(false);
+      }
     }
   });
 });

@@ -1,7 +1,6 @@
 import "server-only";
-import { sql } from "drizzle-orm";
 import { pingValkey } from "../cache/valkey";
-import { getDb } from "../db/client";
+import { pingDb } from "../db/client";
 import { checkStorageHealth } from "../storage/objectStorage";
 
 export type HealthCheckStatus = {
@@ -16,10 +15,7 @@ export type HealthCheckStatus = {
  */
 export async function checkHealth(): Promise<HealthCheckStatus> {
   const [dbOk, valkeyOk, storageOk] = await Promise.all([
-    getDb()
-      .execute(sql`SELECT 1`)
-      .then(() => true)
-      .catch(() => false),
+    pingDb(),
     pingValkey(),
     checkStorageHealth().catch(() => false),
   ]);
