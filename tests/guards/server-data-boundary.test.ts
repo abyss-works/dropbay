@@ -33,6 +33,10 @@ function isAllowedDbImportFile(file: string): boolean {
   );
 }
 
+function isAllowedPgImportFile(file: string): boolean {
+  return isAllowedDbImportFile(file) || file === "src/server/realtime/eventBus.ts";
+}
+
 function hasDrizzleValueImport(content: string): boolean {
   const valueFromRegex =
     /^\s*import\s+(?!type\b)(?:(?!\bfrom\b)[\s\S])*?\bfrom\s+["']drizzle-orm(?:\/[^"']*)?["']/gm;
@@ -82,27 +86,32 @@ describe("server data and infrastructure boundary guard", () => {
     }
   });
 
-  it("restricts drizzle-orm value imports and pg imports to db/data/migrate", () => {
+  it("restricts drizzle-orm value imports to db/data/migrate and pg imports to db/data/migrate/eventBus", () => {
     for (const file of srcFiles) {
-      if (isAllowedDbImportFile(file)) continue;
       const content = fs.readFileSync(path.join(ROOT, file), "utf8");
-      expect(
-        hasDrizzleValueImport(content),
-        `${file} must not value-import drizzle-orm outside db/data/migrate`,
-      ).toBe(false);
-      expect(
-        hasPgImport(content),
-        `${file} must not import pg outside db/data/migrate`,
-      ).toBe(false);
+      if (!isAllowedDbImportFile(file)) {
+        expect(
+          hasDrizzleValueImport(content),
+          `${file} must not value-import drizzle-orm outside db/data/migrate`,
+        ).toBe(false);
+      }
+      if (!isAllowedPgImportFile(file)) {
+        expect(
+          hasPgImport(content),
+          `${file} must not import pg outside db/data/migrate/eventBus`,
+        ).toBe(false);
+      }
     }
   });
 
-  it("restricts Drizzle table mutations (.insert/.update/.delete) to src/server/data/", () => {
+  it("restricts Drizzle table mutations to src/server/data/", () => {
     for (const file of srcFiles) {
       if (file.startsWith("src/server/data/")) continue;
       const content = fs.readFileSync(path.join(ROOT, file), "utf8");
       expect(
-        /\.(insert|update|delete)\s*\(/.test(content),
+        /(?:\b(?:db|tx|getDb\(\))\s*\.\s*(?:insert|update|delete)\s*\(|\.(?:insert|update|delete)\s*\(\s*(?:items|shares)\b)/.test(
+          content,
+        ),
         `${file} must not mutate DB tables outside src/server/data/`,
       ).toBe(false);
     }

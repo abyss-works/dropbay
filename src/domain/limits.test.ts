@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   LIMITS,
   computeExpiresAt,
+  computeMultipartPartCount,
+  getUtf8ByteLength,
   isInlinePreviewMime,
   normalizeShareCode,
+  sanitizeDownloadFilename,
+  shouldUseMultipart,
   validateUploadCandidate,
 } from "./limits";
 
@@ -144,5 +148,46 @@ describe("normalizeShareCode", () => {
       ok: false,
       error: "INVALID_SHARE_CODE",
     });
+  });
+});
+
+describe("getUtf8ByteLength", () => {
+  it("measures ASCII and multi-byte UTF-8 characters accurately", () => {
+    expect(getUtf8ByteLength("")).toBe(0);
+    expect(getUtf8ByteLength("abc")).toBe(3);
+    expect(getUtf8ByteLength("가나다")).toBe(9);
+    expect(getUtf8ByteLength("🚀")).toBe(4);
+  });
+});
+
+describe("multipart helpers", () => {
+  it("determines multipart threshold above 100MB", () => {
+    expect(shouldUseMultipart(LIMITS.MULTIPART_THRESHOLD_BYTES)).toBe(false);
+    expect(shouldUseMultipart(LIMITS.MULTIPART_THRESHOLD_BYTES + 1)).toBe(true);
+  });
+
+  it("computes part count accurately", () => {
+    expect(computeMultipartPartCount(0)).toBe(0);
+    expect(computeMultipartPartCount(1)).toBe(1);
+    expect(computeMultipartPartCount(LIMITS.MULTIPART_PART_SIZE_BYTES)).toBe(1);
+    expect(computeMultipartPartCount(LIMITS.MULTIPART_PART_SIZE_BYTES + 1)).toBe(2);
+    expect(computeMultipartPartCount(100, 30)).toBe(4);
+  });
+});
+
+describe("sanitizeDownloadFilename", () => {
+  it("strips control chars, path separators, quotes, and semicolons", () => {
+    expect(sanitizeDownloadFilename("../../etc/passwd")).toBe("_.._etc_passwd");
+    expect(sanitizeDownloadFilename('hello\\world;"test".txt')).toBe(
+      "hello_world_test_.txt",
+    );
+    expect(sanitizeDownloadFilename("file\u0000name\u001f.png")).toBe("filename.png");
+  });
+
+  it("falls back to download when empty after sanitization", () => {
+    expect(sanitizeDownloadFilename("")).toBe("download");
+    expect(sanitizeDownloadFilename("   ")).toBe("download");
+    expect(sanitizeDownloadFilename("...")).toBe("download");
+    expect(sanitizeDownloadFilename("\u0000\u0001")).toBe("download");
   });
 });
