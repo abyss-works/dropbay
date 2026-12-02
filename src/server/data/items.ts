@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gt, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { err, ok, type Result } from "@/domain/result";
 import { getDb } from "../db/client";
 import { items, type ItemRow, type NewItemRow } from "../db/schema";
@@ -76,29 +76,47 @@ export async function markItemCleaned(
 
 type DbExecutor = Pick<ReturnType<typeof getDb>, "select" | "execute">;
 
-async function computeOwnerUsedBytes(
+async function sumOwnerBytes(
   executor: DbExecutor,
   ownerId: string,
   now: Date,
-  excludeItemId?: string,
+  statuses: Array<"active" | "pending">,
 ): Promise<number> {
-  const conditions = [
-    eq(items.ownerId, ownerId),
-    or(eq(items.status, "active"), eq(items.status, "pending")),
-    or(isNull(items.expiresAt), gt(items.expiresAt, now)),
-  ];
-  if (excludeItemId) {
-    conditions.push(ne(items.id, excludeItemId));
-  }
+  const statusFilter =
+    statuses.length === 1
+      ? eq(items.status, statuses[0]!)
+      : or(...statuses.map((status) => eq(items.status, status)));
 
   const [row] = await executor
     .select({
       total: sql<string>`COALESCE(SUM(COALESCE(${items.verifiedSize}, ${items.declaredSize})), 0)`,
     })
     .from(items)
-    .where(and(...conditions));
+    .where(
+      and(
+        eq(items.ownerId, ownerId),
+        statusFilter,
+        or(isNull(items.expiresAt), gt(items.expiresAt, now)),
+      ),
+    );
 
   return Number(row?.total ?? 0);
+}
+
+async function computeOwnerUsedBytes(
+  executor: DbExecutor,
+  ownerId: string,
+  now: Date,
+): Promise<number> {
+  return sumOwnerBytes(executor, ownerId, now, ["active", "pending"]);
+}
+
+async function computeOwnerActiveBytes(
+  executor: DbExecutor,
+  ownerId: string,
+  now: Date,
+): Promise<number> {
+  return sumOwnerBytes(executor, ownerId, now, ["active"]);
 }
 
 async function lockOwnerRow(executor: DbExecutor, ownerId: string): Promise<void> {
@@ -349,14 +367,23 @@ export async function confirmUploadWithQuota(params: {
       return err("NOT_FOUND");
     }
 
-    const otherUsed = await computeOwnerUsedBytes(
+    const activeUsed = await computeOwnerActiveBytes(
       tx,
       params.ownerId,
       params.now,
-      params.id,
     );
-    const nextUsed = otherUsed + params.verifiedSize;
+    const nextUsed = activeUsed + params.verifiedSize;
     if (nextUsed > params.quotaBytes) {
+      await tx
+        .update(items)
+        .set({ status: "deleted", textBody: null })
+        .where(
+          and(
+            eq(items.id, params.id),
+            eq(items.ownerId, params.ownerId),
+            eq(items.status, "pending"),
+          ),
+        );
       return err("QUOTA_EXCEEDED");
     }
 

@@ -191,6 +191,82 @@ export async function isFailureLocked(
 }
 
 /**
+ * Publishes a realtime message to a Valkey Pub/Sub channel.
+ */
+export async function publishRealtimeMessage(
+  channel: string,
+  payload: string,
+): Promise<void> {
+  const client = getValkeyClient();
+  if (client.status === "wait") {
+    await client.connect();
+  }
+  await client.publish(channel, payload);
+}
+
+/**
+ * Subscribes to a Valkey Pub/Sub channel using a dedicated subscriber connection.
+ * Returns an async unsubscribe/disconnect callback.
+ */
+export async function subscribeRealtimeChannel(
+  channel: string,
+  onMessage: (payload: string) => void,
+  onReconnect?: () => void,
+): Promise<() => Promise<void>> {
+  const subscriber = new Redis(getEnv().VALKEY_URL, {
+    lazyConnect: true,
+    enableOfflineQueue: false,
+    connectTimeout: 2000,
+    retryStrategy: (times) => Math.min(500 * 2 ** Math.min(times, 5), 15_000),
+  });
+
+  let closed = false;
+  let hasConnectedOnce = false;
+
+  subscriber.on("error", () => {
+    // Connection errors are handled via retryStrategy and onReconnect.
+  });
+
+  subscriber.on("message", (msgChannel: string, message: string) => {
+    if (!closed && msgChannel === channel) {
+      onMessage(message);
+    }
+  });
+
+  subscriber.on("ready", () => {
+    if (closed) {
+      return;
+    }
+    if (hasConnectedOnce) {
+      onReconnect?.();
+    }
+    hasConnectedOnce = true;
+  });
+
+  try {
+    await subscriber.connect();
+    await subscriber.subscribe(channel);
+  } catch (error) {
+    closed = true;
+    subscriber.disconnect();
+    throw error;
+  }
+
+  return async () => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    try {
+      await subscriber.unsubscribe(channel);
+      await subscriber.quit();
+    } catch {
+      subscriber.disconnect();
+    }
+  };
+}
+
+/**
  * Closes the Valkey client if initialized.
  */
 export async function closeValkey(): Promise<void> {
