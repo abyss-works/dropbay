@@ -5,17 +5,7 @@ import { createUserShare, listUserItemShares } from "@/server/usecases/shares";
 
 export const dynamic = "force-dynamic";
 
-function resolveBaseUrl(request: Request): string {
-  const url = new URL(request.url);
-  const proto =
-    request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ??
-    url.protocol.replace(":", "");
-  const host =
-    request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ??
-    request.headers.get("host")?.trim();
-  if (host) {
-    return `${proto}://${host}`;
-  }
+function resolveBaseUrl(): string {
   return getEnv().BETTER_AUTH_URL;
 }
 
@@ -48,7 +38,7 @@ export async function POST(request: Request) {
   const result = await createUserShare(
     session.user.id,
     body,
-    resolveBaseUrl(request),
+    resolveBaseUrl(),
   );
   if (!result.ok) {
     return NextResponse.json(

@@ -135,7 +135,7 @@ export async function createAnonTextDrop(
     codeHash: generated.codeHash,
     tokenHash: null,
     pinHash: null,
-    maxDownloads: null,
+    maxDownloads: 1,
     expiresAt,
   });
 
@@ -269,6 +269,13 @@ export async function completeAnonFileDrop(
     return fail(404, "NOT_FOUND", "대기 중인 임시 업로드 항목을 찾을 수 없습니다.");
   }
 
+  const now = new Date();
+  if (item.expiresAt && item.expiresAt.getTime() <= now.getTime()) {
+    await deleteStoredObject(item.objectKey).catch(() => undefined);
+    await markItemCleaned(itemId, "expired").catch(() => undefined);
+    return fail(410, "EXPIRED", "만료된 임시 업로드 항목입니다.");
+  }
+
   const head = await headObjectMetadata(item.objectKey);
   if (
     !head ||
@@ -284,7 +291,6 @@ export async function completeAnonFileDrop(
     );
   }
 
-  const now = new Date();
   const generated = await generateUniqueShareCode(now);
   if (!generated) {
     return fail(503, "CODE_GENERATION_FAILED", "공유 코드를 생성하지 못했습니다.");
@@ -304,7 +310,7 @@ export async function completeAnonFileDrop(
     codeHash: generated.codeHash,
     tokenHash: null,
     pinHash: null,
-    maxDownloads: null,
+    maxDownloads: 1,
     expiresAt,
   });
 
