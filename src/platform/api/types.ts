@@ -1,8 +1,30 @@
 import type {
+  CreatedShareDto,
+  CreateShareInput,
   ItemDto,
   ItemsListResponse,
   RealtimeItemEvent,
+  RedeemedShareDto,
+  ShareSummaryDto,
 } from "@/domain/schemas";
+
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export type AnonDropResult = {
+  itemId: string;
+  code: string;
+  expiresAt: string;
+};
 
 export type RealtimeConnectionStatus =
   | "connecting"
@@ -41,4 +63,20 @@ export interface AuthClientPort {
   signInWithGoogle(): Promise<void>;
   signInDev(): Promise<void>;
   signOut(): Promise<void>;
+}
+
+export interface ShareApi {
+  listItemShares(itemId: string): Promise<ShareSummaryDto[]>;
+  createShare(input: CreateShareInput): Promise<CreatedShareDto>;
+  revokeShare(shareId: string): Promise<{ shareId: string }>;
+  redeemCode(code: string, pin?: string): Promise<RedeemedShareDto>;
+  accessLink(token: string, pin?: string): Promise<RedeemedShareDto>;
+  createAnonTextDrop(
+    textBody: string,
+    turnstileToken?: string,
+  ): Promise<AnonDropResult>;
+  uploadAnonFileDrop(
+    file: File,
+    options?: UploadProgressOptions & { turnstileToken?: string },
+  ): Promise<AnonDropResult>;
 }

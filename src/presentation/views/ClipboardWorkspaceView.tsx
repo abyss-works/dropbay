@@ -31,6 +31,7 @@ import { useClipboardWorkspace } from "@/features/clipboard/service/useClipboard
 import { IconButton } from "../ui/IconButton";
 import { ProgressBar } from "../ui/ProgressBar";
 import { cn } from "../ui/cn";
+import { ShareModal } from "./ShareModal";
 
 type ClipboardWorkspaceViewProps = {
   userEmail: string;
@@ -68,6 +69,7 @@ export function ClipboardWorkspaceView({
   const [draftText, setDraftText] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const [previewItem, setPreviewItem] = useState<ItemDto | null>(null);
+  const [shareItem, setShareItem] = useState<ItemDto | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const usagePercent = quotaBytes > 0 ? (usedBytes / quotaBytes) * 100 : 0;
@@ -336,8 +338,8 @@ export function ClipboardWorkspaceView({
                     />
                     <IconButton
                       icon={<Share2 className="h-4 w-4" aria-hidden="true" />}
-                      label="3단계 준비 중"
-                      disabled
+                      label="공유"
+                      onClick={() => setShareItem(item)}
                     />
                     <IconButton
                       icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
@@ -386,8 +388,8 @@ export function ClipboardWorkspaceView({
                     />
                     <IconButton
                       icon={<Share2 className="h-4 w-4" aria-hidden="true" />}
-                      label="3단계 준비 중"
-                      disabled
+                      label="공유"
+                      onClick={() => setShareItem(item)}
                     />
                     <IconButton
                       icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
@@ -443,6 +445,8 @@ export function ClipboardWorkspaceView({
           </div>
         </div>
       )}
+
+      <ShareModal item={shareItem} onClose={() => setShareItem(null)} />
     </main>
   );
 }
