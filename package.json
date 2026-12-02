@@ -1,0 +1,57 @@
+{
+  "name": "dropbay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3400",
+    "build": "SKIP_ENV_VALIDATION=1 next build",
+    "build:jobs": "node scripts/build-jobs.mjs",
+    "start": "node .next/standalone/server.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src tests",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/jobs/migrate.ts"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.25.1",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.25.1",
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1182.0",
+    "@aws-sdk/s3-request-presigner": "^3.1182.0",
+    "better-auth": "^1.7.29",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "drizzle-orm": "^0.45.4",
+    "ioredis": "^6.1.0",
+    "lucide-react": "^1.84.0",
+    "next": "^16.4.6",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    "tailwind-merge": "^3.7.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "drizzle-kit": "^0.31.11",
+    "esbuild": "^0.28.2",
+    "oxlint": "^1.96.0",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
