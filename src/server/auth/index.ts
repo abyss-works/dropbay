@@ -21,6 +21,12 @@ function createAuth() {
       provider: "pg",
       schema,
     }),
+    session: {
+      cookieCache: {
+        enabled: true,
+        maxAge: 60,
+      },
+    },
     ...(hasGoogle
       ? {
           socialProviders: {

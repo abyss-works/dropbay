@@ -25,6 +25,8 @@ const envSchema = z.object({
     .optional()
     .default("false")
     .transform((value) => value === "true"),
+  REALTIME_TRANSPORT: z.enum(["pg", "valkey"]).default("pg"),
+  DB_POOL_MAX: z.coerce.number().int().min(5).max(100).default(20),
 });
 
 export type Env = z.infer<typeof envSchema>;

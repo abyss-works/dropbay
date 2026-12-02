@@ -13,8 +13,10 @@ let dbInstance: NodePgDatabase<typeof schema> | null = null;
  */
 export function getPool(): Pool {
   if (!poolInstance) {
+    const env = getEnv();
     poolInstance = new Pool({
-      connectionString: getEnv().DATABASE_URL,
+      connectionString: env.DATABASE_URL,
+      max: env.DB_POOL_MAX,
     });
   }
   return poolInstance;
