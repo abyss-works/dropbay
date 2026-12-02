@@ -1,5 +1,6 @@
 import "server-only";
-import { and, eq, isNotNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { err, ok, type Result } from "@/domain/result";
 import { getDb } from "../db/client";
 import { items, type ItemRow, type NewItemRow } from "../db/schema";
 
@@ -66,6 +67,260 @@ export async function markItemCleaned(
     .where(
       and(
         eq(items.id, id),
+        or(eq(items.status, "active"), eq(items.status, "pending")),
+      ),
+    )
+    .returning();
+  return updated ?? null;
+}
+
+type DbExecutor = Pick<ReturnType<typeof getDb>, "select" | "execute">;
+
+async function computeOwnerUsedBytes(
+  executor: DbExecutor,
+  ownerId: string,
+  now: Date,
+  excludeItemId?: string,
+): Promise<number> {
+  const conditions = [
+    eq(items.ownerId, ownerId),
+    or(eq(items.status, "active"), eq(items.status, "pending")),
+    or(isNull(items.expiresAt), gt(items.expiresAt, now)),
+  ];
+  if (excludeItemId) {
+    conditions.push(ne(items.id, excludeItemId));
+  }
+
+  const [row] = await executor
+    .select({
+      total: sql<string>`COALESCE(SUM(COALESCE(${items.verifiedSize}, ${items.declaredSize})), 0)`,
+    })
+    .from(items)
+    .where(and(...conditions));
+
+  return Number(row?.total ?? 0);
+}
+
+async function lockOwnerRow(executor: DbExecutor, ownerId: string): Promise<void> {
+  await executor.execute(
+    sql`SELECT id FROM "user" WHERE id = ${ownerId} FOR UPDATE`,
+  );
+}
+
+/**
+ * Lists active, non-expired items owned by a user, newest first.
+ */
+export async function listActiveItemsByOwner(
+  ownerId: string,
+  now: Date,
+  limit: number,
+): Promise<ItemRow[]> {
+  return getDb()
+    .select()
+    .from(items)
+    .where(
+      and(
+        eq(items.ownerId, ownerId),
+        eq(items.status, "active"),
+        or(isNull(items.expiresAt), gt(items.expiresAt, now)),
+      ),
+    )
+    .orderBy(desc(items.createdAt))
+    .limit(limit);
+}
+
+/**
+ * Fetches a single item owned by the specified user.
+ */
+export async function getOwnedItemById(
+  id: string,
+  ownerId: string,
+): Promise<ItemRow | null> {
+  const [row] = await getDb()
+    .select()
+    .from(items)
+    .where(and(eq(items.id, id), eq(items.ownerId, ownerId)))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Returns total bytes occupied by active and non-expired pending items for an owner.
+ */
+export async function getOwnerUsedBytes(
+  ownerId: string,
+  now: Date,
+): Promise<number> {
+  return computeOwnerUsedBytes(getDb(), ownerId, now);
+}
+
+export type QuotaItemResult = {
+  item: ItemRow;
+  usedBytes: number;
+};
+
+/**
+ * Atomically checks account quota under an owner row lock and inserts an active text item.
+ */
+export async function createActiveTextItemWithQuota(params: {
+  ownerId: string;
+  textBody: string;
+  declaredSize: number;
+  expiresAt: Date | null;
+  quotaBytes: number;
+  now: Date;
+}): Promise<Result<QuotaItemResult, "QUOTA_EXCEEDED">> {
+  return getDb().transaction(async (tx) => {
+    await lockOwnerRow(tx, params.ownerId);
+    const currentUsed = await computeOwnerUsedBytes(tx, params.ownerId, params.now);
+    const nextUsed = currentUsed + params.declaredSize;
+    if (nextUsed > params.quotaBytes) {
+      return err("QUOTA_EXCEEDED");
+    }
+
+    const [created] = await tx
+      .insert(items)
+      .values({
+        ownerId: params.ownerId,
+        kind: "text",
+        textBody: params.textBody,
+        declaredSize: params.declaredSize,
+        verifiedSize: params.declaredSize,
+        status: "active",
+        expiresAt: params.expiresAt,
+      })
+      .returning();
+
+    if (!created) {
+      throw new Error("Failed to insert active text item");
+    }
+
+    return ok({ item: created, usedBytes: nextUsed });
+  });
+}
+
+/**
+ * Atomically checks account quota under an owner row lock and inserts a pending file item.
+ */
+export async function createPendingFileItemWithQuota(params: {
+  id: string;
+  ownerId: string;
+  fileName: string;
+  mimeType: string;
+  declaredSize: number;
+  objectKey: string;
+  expiresAt: Date | null;
+  quotaBytes: number;
+  now: Date;
+}): Promise<Result<QuotaItemResult, "QUOTA_EXCEEDED">> {
+  return getDb().transaction(async (tx) => {
+    await lockOwnerRow(tx, params.ownerId);
+    const currentUsed = await computeOwnerUsedBytes(tx, params.ownerId, params.now);
+    const nextUsed = currentUsed + params.declaredSize;
+    if (nextUsed > params.quotaBytes) {
+      return err("QUOTA_EXCEEDED");
+    }
+
+    const [created] = await tx
+      .insert(items)
+      .values({
+        id: params.id,
+        ownerId: params.ownerId,
+        kind: "file",
+        fileName: params.fileName,
+        mimeType: params.mimeType,
+        declaredSize: params.declaredSize,
+        objectKey: params.objectKey,
+        status: "pending",
+        expiresAt: params.expiresAt,
+      })
+      .returning();
+
+    if (!created) {
+      throw new Error("Failed to insert pending file item");
+    }
+
+    return ok({ item: created, usedBytes: nextUsed });
+  });
+}
+
+/**
+ * Atomically re-checks quota under an owner row lock and promotes a pending item to active.
+ */
+export async function confirmUploadWithQuota(params: {
+  id: string;
+  ownerId: string;
+  verifiedSize: number;
+  quotaBytes: number;
+  now: Date;
+}): Promise<Result<QuotaItemResult, "NOT_FOUND" | "QUOTA_EXCEEDED">> {
+  return getDb().transaction(async (tx) => {
+    await lockOwnerRow(tx, params.ownerId);
+
+    const [existing] = await tx
+      .select()
+      .from(items)
+      .where(
+        and(
+          eq(items.id, params.id),
+          eq(items.ownerId, params.ownerId),
+          eq(items.status, "pending"),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) {
+      return err("NOT_FOUND");
+    }
+
+    const otherUsed = await computeOwnerUsedBytes(
+      tx,
+      params.ownerId,
+      params.now,
+      params.id,
+    );
+    const nextUsed = otherUsed + params.verifiedSize;
+    if (nextUsed > params.quotaBytes) {
+      return err("QUOTA_EXCEEDED");
+    }
+
+    const [updated] = await tx
+      .update(items)
+      .set({
+        status: "active",
+        verifiedSize: params.verifiedSize,
+      })
+      .where(
+        and(
+          eq(items.id, params.id),
+          eq(items.ownerId, params.ownerId),
+          eq(items.status, "pending"),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      return err("NOT_FOUND");
+    }
+
+    return ok({ item: updated, usedBytes: nextUsed });
+  });
+}
+
+/**
+ * Marks an owned active or pending item as deleted.
+ */
+export async function markOwnedItemDeleted(
+  id: string,
+  ownerId: string,
+): Promise<ItemRow | null> {
+  const [updated] = await getDb()
+    .update(items)
+    .set({ status: "deleted", textBody: null })
+    .where(
+      and(
+        eq(items.id, id),
+        eq(items.ownerId, ownerId),
         or(eq(items.status, "active"), eq(items.status, "pending")),
       ),
     )

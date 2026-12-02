@@ -91,9 +91,10 @@ describe("architecture boundary guard", () => {
     }
   });
 
-  it("keeps src/presentation free of server, DB, cache, and storage imports", () => {
+  it("keeps src/presentation free of server, platform, DB, cache, and storage imports", () => {
     const forbiddenPrefixes = [
       "@/server/",
+      "@/platform/",
       "drizzle-orm",
       "pg",
       "ioredis",
@@ -159,17 +160,119 @@ describe("architecture boundary guard", () => {
     }
   });
 
-  it("forbids preemptive empty layer directories", () => {
-    const forbiddenDirs = [
-      "src/features",
-      "src/platform",
-      "src/core",
-      "src/shared",
-    ];
+  it("forbids preemptive empty layer directories and enforces features/platform structure", () => {
+    const forbiddenDirs = ["src/core", "src/shared"];
     for (const dir of forbiddenDirs) {
       expect(fs.existsSync(path.join(ROOT, dir)), `${dir} must not exist`).toBe(
         false,
       );
+    }
+
+    const featuresDir = path.join(ROOT, "src/features");
+    if (fs.existsSync(featuresDir)) {
+      for (const featureEntry of fs.readdirSync(featuresDir, { withFileTypes: true })) {
+        expect(
+          featureEntry.isDirectory(),
+          `src/features/${featureEntry.name} must be a feature directory`,
+        ).toBe(true);
+        const subDir = path.join(featuresDir, featureEntry.name);
+        for (const layerEntry of fs.readdirSync(subDir, { withFileTypes: true })) {
+          expect(
+            layerEntry.isDirectory() &&
+              (layerEntry.name === "model" || layerEntry.name === "service"),
+            `src/features/${featureEntry.name}/${layerEntry.name} must only be model/ or service/`,
+          ).toBe(true);
+        }
+      }
+    }
+
+    const platformDir = path.join(ROOT, "src/platform");
+    if (fs.existsSync(platformDir)) {
+      for (const entry of fs.readdirSync(platformDir, { withFileTypes: true })) {
+        expect(
+          entry.isDirectory() &&
+            (entry.name === "api" || entry.name === "adapters"),
+          `src/platform/${entry.name} must only be api/ or adapters/`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("enforces unidirectional dependencies for features and platform", () => {
+    const modelForbidden = [
+      "react",
+      "next",
+      "@/platform/",
+      "@/server/",
+      "@/presentation/",
+      "@/app/",
+      "@/jobs/",
+      "server-only",
+      "drizzle-orm",
+      "pg",
+      "ioredis",
+      "@aws-sdk/",
+      "better-auth",
+    ];
+
+    const serviceForbidden = [
+      "@/platform/adapters/",
+      "@/server/",
+      "@/presentation/",
+      "@/app/",
+      "@/jobs/",
+      "server-only",
+      "drizzle-orm",
+      "pg",
+      "ioredis",
+      "@aws-sdk/",
+      "better-auth",
+    ];
+
+    for (const file of listTsFiles("src/features")) {
+      const content = fs.readFileSync(path.join(ROOT, file), "utf8");
+      const imports = extractImports(content);
+
+      if (/^src\/features\/[^/]+\/model\//.test(file)) {
+        for (const rawSpec of imports) {
+          const spec = resolveImportSpecifier(file, rawSpec);
+          const violated =
+            modelForbidden.some((prefix) => spec === prefix || spec.startsWith(prefix)) ||
+            /^@\/features\/[^/]+\/service\//.test(spec);
+          expect(violated, `${file} must not import "${rawSpec}"`).toBe(false);
+        }
+      }
+
+      if (/^src\/features\/[^/]+\/service\//.test(file)) {
+        expect(
+          file.endsWith(".tsx"),
+          `${file} in features/*/service/ must not be a .tsx file`,
+        ).toBe(false);
+
+        for (const rawSpec of imports) {
+          const spec = resolveImportSpecifier(file, rawSpec);
+          const violated = serviceForbidden.some(
+            (prefix) => spec === prefix || spec.startsWith(prefix),
+          );
+          expect(violated, `${file} must not import "${rawSpec}"`).toBe(false);
+        }
+      }
+    }
+
+    for (const platformDir of ["src/platform/adapters", "src/platform/api"]) {
+      for (const file of listTsFiles(platformDir)) {
+        const content = fs.readFileSync(path.join(ROOT, file), "utf8");
+        const imports = extractImports(content);
+        for (const rawSpec of imports) {
+          const spec = resolveImportSpecifier(file, rawSpec);
+          const allowed =
+            spec.startsWith("@/platform/") || spec.startsWith("@/domain/");
+          expect(
+            allowed,
+            `${file} must only import from @/platform/* or @/domain/* (found "${rawSpec}")`,
+          ).toBe(true);
+        }
+      }
     }
   });
 });

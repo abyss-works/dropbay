@@ -18,6 +18,11 @@ const envSchema = z.object({
   BETTER_AUTH_SECRET: z.string().min(32),
   GOOGLE_CLIENT_ID: z.string().optional().default(""),
   GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
+  ENABLE_DEV_AUTH: z
+    .enum(["true", "false"])
+    .optional()
+    .default("false")
+    .transform((value) => value === "true"),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -39,6 +44,10 @@ export function getEnv(): Env {
       .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
       .join("; ");
     throw new Error(`Invalid environment configuration: ${issues}`);
+  }
+
+  if (process.env.NODE_ENV === "production" && parsed.data.ENABLE_DEV_AUTH) {
+    throw new Error("ENABLE_DEV_AUTH must not be enabled in production");
   }
 
   cachedEnv = parsed.data;

@@ -3,10 +3,15 @@ import { err, ok, type Result } from "./result";
 export const LIMITS = {
   AUTH_TEXT_MAX_BYTES: 100 * 1024,
   AUTH_FILE_MAX_BYTES: 2 * 1024 * 1024 * 1024,
+  AUTH_ACCOUNT_QUOTA_BYTES: 2 * 1024 * 1024 * 1024,
   ANON_TEXT_MAX_BYTES: 20 * 1024,
   ANON_FILE_MAX_BYTES: 20 * 1024 * 1024,
   ANON_TTL_MS: 10 * 60 * 1000,
+  DEFAULT_AUTH_TTL_MS: 7 * 24 * 60 * 60 * 1000,
   PENDING_UPLOAD_TTL_MS: 60 * 60 * 1000,
+  MULTIPART_THRESHOLD_BYTES: 100 * 1024 * 1024,
+  MULTIPART_PART_SIZE_BYTES: 16 * 1024 * 1024,
+  MAX_LIST_ITEMS: 200,
   SHARE_CODE_MAX_FAILURES: 5,
 } as const;
 
@@ -83,4 +88,60 @@ export function normalizeShareCode(
     return err("INVALID_SHARE_CODE");
   }
   return ok(normalized);
+}
+
+const utf8Encoder = new TextEncoder();
+
+/**
+ * Returns the UTF-8 byte length of a string.
+ */
+export function getUtf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).byteLength;
+}
+
+/**
+ * Determines whether a file upload should use S3 multipart upload.
+ */
+export function shouldUseMultipart(sizeBytes: number): boolean {
+  return sizeBytes > LIMITS.MULTIPART_THRESHOLD_BYTES;
+}
+
+/**
+ * Computes the number of multipart upload parts for a given total size.
+ */
+export function computeMultipartPartCount(
+  sizeBytes: number,
+  partSizeBytes: number = LIMITS.MULTIPART_PART_SIZE_BYTES,
+): number {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    return 0;
+  }
+  if (!Number.isFinite(partSizeBytes) || partSizeBytes <= 0) {
+    return 0;
+  }
+  return Math.ceil(sizeBytes / partSizeBytes);
+}
+
+/**
+ * Sanitizes a filename for safe HTTP Content-Disposition usage.
+ * Removes control characters, path separators, quotes, and semicolons.
+ */
+export function sanitizeDownloadFilename(fileName: string): string {
+  const withoutControls = Array.from(fileName)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= 0x20 && code !== 0x7f;
+    })
+    .join("");
+  const collapsed = withoutControls
+    .replace(/[/\\";<>|:*?]+/g, "_")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+/, "");
+
+  if (collapsed.length === 0) {
+    return "download";
+  }
+
+  return collapsed.slice(0, 255);
 }
