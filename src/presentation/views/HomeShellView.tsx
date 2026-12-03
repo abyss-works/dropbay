@@ -18,10 +18,12 @@ import { formatShareCodeDisplay } from "@/features/share/model/shareFormatters";
 import { useAnonDrop } from "@/features/share/service/useAnonDrop";
 import { useCodeReceive } from "@/features/share/service/usePublicReceive";
 import { ProgressBar } from "../ui/ProgressBar";
+import { TurnstileWidget } from "../ui/TurnstileWidget";
 
 type HomeShellViewProps = {
   googleAuthEnabled: boolean;
   devAuthEnabled: boolean;
+  turnstileSiteKey: string;
 };
 
 /**
@@ -30,10 +32,12 @@ type HomeShellViewProps = {
 export function HomeShellView({
   googleAuthEnabled,
   devAuthEnabled,
+  turnstileSiteKey,
 }: HomeShellViewProps) {
   const { busy, error, signInWithGoogle, signInDev } = useAuthActions();
   const receive = useCodeReceive();
-  const anonDrop = useAnonDrop();
+  const turnstileRequired = turnstileSiteKey.trim().length > 0;
+  const anonDrop = useAnonDrop({ requireTurnstile: turnstileRequired });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleReceiveSubmit = (event: FormEvent) => {
@@ -255,7 +259,11 @@ export function HomeShellView({
                   />
                   <button
                     type="submit"
-                    disabled={anonDrop.busy || !anonDrop.textBody.trim()}
+                    disabled={
+                      anonDrop.busy ||
+                      !anonDrop.textBody.trim() ||
+                      (turnstileRequired && !anonDrop.turnstileToken)
+                    }
                     className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-neutral-900 px-3 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
@@ -278,7 +286,10 @@ export function HomeShellView({
                   />
                   <button
                     type="button"
-                    disabled={anonDrop.busy}
+                    disabled={
+                      anonDrop.busy ||
+                      (turnstileRequired && !anonDrop.turnstileToken)
+                    }
                     onClick={() => fileInputRef.current?.click()}
                     className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-neutral-300 bg-neutral-50 px-4 py-4 text-xs font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
                   >
@@ -301,6 +312,14 @@ export function HomeShellView({
                     </div>
                   )}
                 </div>
+              )}
+
+              {turnstileRequired && (
+                <TurnstileWidget
+                  siteKey={turnstileSiteKey}
+                  resetSignal={anonDrop.turnstileResetSignal}
+                  onTokenChange={anonDrop.setTurnstileToken}
+                />
               )}
 
               {anonDrop.error && (

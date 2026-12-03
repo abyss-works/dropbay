@@ -8,9 +8,12 @@ import {
   type AnonDropResult,
 } from "@/platform/api";
 
-export function useAnonDrop() {
+export function useAnonDrop(options?: { requireTurnstile?: boolean }) {
+  const requireTurnstile = options?.requireTurnstile ?? false;
   const [mode, setMode] = useState<"text" | "file">("text");
   const [textBody, setTextBody] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
   const [busy, setBusy] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,11 +41,18 @@ export function useAnonDrop() {
       setError("비로그인 텍스트는 최대 20KB까지 전송할 수 있습니다.");
       return;
     }
+    if (requireTurnstile && !turnstileToken) {
+      setError("봇 검증을 완료한 뒤 다시 시도해 주세요.");
+      return;
+    }
 
     setBusy(true);
     setError(null);
     try {
-      const created = await httpShareApi.createAnonTextDrop(trimmed);
+      const created = await httpShareApi.createAnonTextDrop(
+        trimmed,
+        turnstileToken ?? undefined,
+      );
       setResult(created);
       setTextBody("");
     } catch (err) {
@@ -51,45 +61,63 @@ export function useAnonDrop() {
       );
     } finally {
       setBusy(false);
-    }
-  }, [textBody]);
-
-  const submitFile = useCallback(async (file: File) => {
-    if (file.size <= 0) {
-      setError("빈 파일은 업로드할 수 없습니다.");
-      return;
-    }
-    if (file.size > LIMITS.ANON_FILE_MAX_BYTES) {
-      setError("비로그인 파일은 최대 20MB까지 전송할 수 있습니다.");
-      return;
-    }
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setBusy(true);
-    setUploadProgress(0);
-    setError(null);
-
-    try {
-      const created = await httpShareApi.uploadAnonFileDrop(file, {
-        onProgress: setUploadProgress,
-        signal: controller.signal,
-      });
-      setResult(created);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        setError("업로드가 취소되었습니다.");
-      } else {
-        setError(
-          err instanceof Error ? err.message : "임시 파일 전송에 실패했습니다.",
-        );
+      if (requireTurnstile) {
+        setTurnstileToken(null);
+        setTurnstileResetSignal((prev) => prev + 1);
       }
-    } finally {
-      abortRef.current = null;
-      setBusy(false);
-      setUploadProgress(null);
     }
-  }, []);
+  }, [requireTurnstile, textBody, turnstileToken]);
+
+  const submitFile = useCallback(
+    async (file: File) => {
+      if (file.size <= 0) {
+        setError("빈 파일은 업로드할 수 없습니다.");
+        return;
+      }
+      if (file.size > LIMITS.ANON_FILE_MAX_BYTES) {
+        setError("비로그인 파일은 최대 20MB까지 전송할 수 있습니다.");
+        return;
+      }
+      if (requireTurnstile && !turnstileToken) {
+        setError("봇 검증을 완료한 뒤 다시 시도해 주세요.");
+        return;
+      }
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setBusy(true);
+      setUploadProgress(0);
+      setError(null);
+
+      try {
+        const created = await httpShareApi.uploadAnonFileDrop(file, {
+          onProgress: setUploadProgress,
+          signal: controller.signal,
+          turnstileToken: turnstileToken ?? undefined,
+        });
+        setResult(created);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          setError("업로드가 취소되었습니다.");
+        } else {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "임시 파일 전송에 실패했습니다.",
+          );
+        }
+      } finally {
+        abortRef.current = null;
+        setBusy(false);
+        setUploadProgress(null);
+        if (requireTurnstile) {
+          setTurnstileToken(null);
+          setTurnstileResetSignal((prev) => prev + 1);
+        }
+      }
+    },
+    [requireTurnstile, turnstileToken],
+  );
 
   const cancelUpload = useCallback(() => {
     abortRef.current?.abort();
@@ -115,6 +143,7 @@ export function useAnonDrop() {
     setResult(null);
     setError(null);
     setCopied(false);
+    setTurnstileToken(null);
   }, []);
 
   return {
@@ -122,6 +151,9 @@ export function useAnonDrop() {
     setMode,
     textBody,
     setTextBody,
+    turnstileToken,
+    setTurnstileToken,
+    turnstileResetSignal,
     busy,
     uploadProgress,
     error,

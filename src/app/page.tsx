@@ -5,6 +5,7 @@ import {
   isDevAuthEnabled,
   isGoogleAuthEnabled,
 } from "@/server/auth/session";
+import { getEnv } from "@/server/config/env";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export default async function HomePage() {
     <HomeShellView
       googleAuthEnabled={isGoogleAuthEnabled()}
       devAuthEnabled={isDevAuthEnabled()}
+      turnstileSiteKey={getEnv().TURNSTILE_SITE_KEY}
     />
   );
 }

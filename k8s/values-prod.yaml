@@ -1,0 +1,179 @@
+app: dropbay
+environment: prod
+replicas: 2
+
+image:
+  repository: ghcr.io/abyss-works/dropbay
+  tag: v0.1.0
+  pullPolicy: IfNotPresent
+
+command:
+  - /bin/sh
+  - -ec
+args:
+  - node dist/jobs/migrate.cjs && exec node server.js
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+startupProbe:
+  httpGet:
+    path: /api/health
+    port: 3000
+  periodSeconds: 5
+  timeoutSeconds: 5
+  failureThreshold: 24
+
+operatorAccess:
+  enabled: true
+
+envFrom:
+  - secretRef:
+      name: dropbay
+
+env:
+  - name: PORT
+    value: "3000"
+  - name: HOSTNAME
+    value: "0.0.0.0"
+  - name: BETTER_AUTH_URL
+    value: https://dropbay.abyssworks.dev
+  - name: VALKEY_URL
+    value: redis://dropbay-valkey:6379
+  - name: S3_REGION
+    value: auto
+  - name: S3_BUCKET
+    value: dropbay-files-prod
+  - name: S3_FORCE_PATH_STYLE
+    value: "true"
+  - name: REALTIME_TRANSPORT
+    value: pg
+  - name: ENABLE_DEV_AUTH
+    value: "false"
+
+ingresses:
+  - name: sse
+    path: /api/events/stream
+    pathType: Prefix
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-buffering: "off"
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+      nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+  - name: main
+    path: /
+    pathType: Prefix
+
+database:
+  cnpg:
+    enabled: true
+    barman:
+      enabled: true
+    backup:
+      enabled: true
+
+cronJobs:
+  cleanup:
+    enabled: true
+    schedule: "*/5 * * * *"
+    path: /api/internal/cleanup
+    method: POST
+    timeoutSeconds: 120
+
+extraObjects:
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: dropbay-valkey
+      labels:
+        app: dropbay-valkey
+        abyssworks.dev/project: dropbay
+        abyssworks.dev/environment: prod
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: dropbay-valkey
+      template:
+        metadata:
+          labels:
+            app: dropbay-valkey
+            abyssworks.dev/project: dropbay
+            abyssworks.dev/environment: prod
+        spec:
+          automountServiceAccountToken: false
+          nodeSelector:
+            kubernetes.io/hostname: oci-node
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: valkey
+              image: valkey/valkey:8-alpine
+              command:
+                - valkey-server
+                - --save
+                - ""
+                - --appendonly
+                - "no"
+                - --maxmemory
+                - 128mb
+                - --maxmemory-policy
+                - allkeys-lru
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              ports:
+                - name: redis
+                  containerPort: 6379
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+              readinessProbe:
+                exec:
+                  command:
+                    - valkey-cli
+                    - ping
+                periodSeconds: 10
+                timeoutSeconds: 5
+              livenessProbe:
+                exec:
+                  command:
+                    - valkey-cli
+                    - ping
+                periodSeconds: 20
+                timeoutSeconds: 5
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 192Mi
+          volumes:
+            - name: data
+              emptyDir: {}
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: dropbay-valkey
+      labels:
+        app: dropbay-valkey
+        abyssworks.dev/project: dropbay
+        abyssworks.dev/environment: prod
+    spec:
+      type: ClusterIP
+      selector:
+        app: dropbay-valkey
+      ports:
+        - name: redis
+          port: 6379
+          targetPort: 6379

@@ -20,7 +20,7 @@ const execFileAsync = promisify(execFile);
 async function runCleanupJob(): Promise<{ code: number; stdout: string; stderr: string }> {
   try {
     const { stdout, stderr } = await execFileAsync("node", [
-      "dist/jobs/cleanup-expired.mjs",
+      "dist/jobs/cleanup-expired.cjs",
     ]);
     return { code: 0, stdout, stderr };
   } catch (error) {
