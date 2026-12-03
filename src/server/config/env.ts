@@ -20,6 +20,7 @@ const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
   TURNSTILE_SITE_KEY: z.string().optional().default(""),
   TURNSTILE_SECRET_KEY: z.string().optional().default(""),
+  CRON_SECRET: z.string().optional().default(""),
   ENABLE_DEV_AUTH: z
     .enum(["true", "false"])
     .optional()

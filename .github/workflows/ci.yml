@@ -1,0 +1,176 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm lint
+
+      - run: pnpm typecheck
+
+      - run: pnpm test
+
+      - run: pnpm build && pnpm build:jobs
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+
+      - name: Install kubeconform
+        run: |
+          KUBECONFORM_VERSION=v0.6.7
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | tar -xz -C /usr/local/bin kubeconform
+          kubeconform -v
+
+      - name: Validate Helm manifests
+        run: |
+          set -eo pipefail
+          git clone --depth 1 --branch abyss-app-v0.1.1 https://github.com/abyss-works/charts.git /tmp/abyss-charts
+          for env_name in prod preview; do
+            echo "=== Validating k8s/values-${env_name}.yaml ==="
+            helm template "dropbay-${env_name}" /tmp/abyss-charts/charts/abyss-app \
+              -f "k8s/values-${env_name}.yaml" \
+              | kubeconform -strict -ignore-missing-schemas -summary
+          done
+
+  image:
+    needs: [gates]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check image tag matches package version
+        run: |
+          TAG="v$(node -p 'require("./package.json").version')"
+          ACTUAL_TAG="$(awk '
+            /^image:/ { in_image = 1; next }
+            in_image && /^[^[:space:]]/ { in_image = 0 }
+            in_image && /^[[:space:]]+tag:/ {
+              gsub(/["'\''[:space:]]/, "", $2)
+              print $2
+              exit
+            }
+          ' k8s/values-prod.yaml)"
+          if [ "${ACTUAL_TAG}" != "${TAG}" ]; then
+            echo "k8s/values-prod.yaml image.tag (${ACTUAL_TAG}) must match ${TAG}"
+            exit 1
+          fi
+          echo "TAG=${TAG}" >> "${GITHUB_ENV}"
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ env.TAG }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  stage-image:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Stage image tag
+        run: echo "TAG=dev-${GITHUB_SHA::7}" >> "${GITHUB_ENV}"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ env.TAG }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  stage-tag:
+    needs: [gates, stage-image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: stage-tag
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Stage image tag
+        run: echo "TAG=dev-${GITHUB_SHA::7}" >> "${GITHUB_ENV}"
+
+      - name: Update preview image tag
+        run: |
+          git fetch --depth=50 origin dev
+          LATEST=$(git log origin/dev --format='%H %an' | grep -v ' github-actions$' | head -1 | cut -d' ' -f1)
+          if [ "${LATEST}" != "${GITHUB_SHA}" ]; then
+            echo "Newer commit (${LATEST}) exists on dev; skipping preview tag update."
+            exit 0
+          fi
+          git checkout -B stage-tag origin/dev
+          awk -v tag="${TAG}" '
+            /^image:/ { in_image = 1; print; next }
+            in_image && /^[^[:space:]]/ { in_image = 0 }
+            in_image && /^[[:space:]]+tag:/ {
+              sub(/tag:.*/, "tag: " tag)
+              in_image = 0
+            }
+            { print }
+          ' k8s/values-preview.yaml > k8s/values-preview.yaml.tmp
+          mv k8s/values-preview.yaml.tmp k8s/values-preview.yaml
+          if git diff --quiet k8s/values-preview.yaml; then
+            echo "k8s/values-preview.yaml already has tag ${TAG}."
+            exit 0
+          fi
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add k8s/values-preview.yaml
+          git commit -m "chore(k8s): bump preview image to ${TAG}"
+          git push origin HEAD:dev
