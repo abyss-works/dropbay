@@ -10,5 +10,8 @@ export async function POST(request: Request) {
   }
 
   const summary = await runCleanupExpired();
+  if (summary.failedItems > 0) {
+    return NextResponse.json({ ok: false, ...summary }, { status: 500 });
+  }
   return NextResponse.json({ ok: true, ...summary }, { status: 200 });
 }

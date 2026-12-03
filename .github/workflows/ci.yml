@@ -89,7 +89,9 @@ jobs:
           echo "TAG=${TAG}" >> "${GITHUB_ENV}"
 
       - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - uses: docker/setup-buildx-action@v3
 
@@ -114,7 +116,9 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Stage image tag
         run: echo "TAG=dev-${GITHUB_SHA::7}" >> "${GITHUB_ENV}"
@@ -149,7 +153,7 @@ jobs:
       - name: Update preview image tag
         run: |
           git fetch --depth=50 origin dev
-          LATEST=$(git log origin/dev --format='%H %an' | grep -v ' github-actions$' | head -1 | cut -d' ' -f1)
+          LATEST=$(git log origin/dev --format='%H %an' | awk '!/ github-actions$/ && !found { print $1; found=1 }')
           if [ "${LATEST}" != "${GITHUB_SHA}" ]; then
             echo "Newer commit (${LATEST}) exists on dev; skipping preview tag update."
             exit 0

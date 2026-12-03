@@ -17,8 +17,8 @@ import { useAuthActions } from "@/features/clipboard/service/useClipboardWorkspa
 import { formatShareCodeDisplay } from "@/features/share/model/shareFormatters";
 import { useAnonDrop } from "@/features/share/service/useAnonDrop";
 import { useCodeReceive } from "@/features/share/service/usePublicReceive";
-import { TurnstileWidget } from "../components/TurnstileWidget";
 import { ProgressBar } from "../ui/ProgressBar";
+import { TurnstileWidget } from "../ui/TurnstileWidget";
 
 type HomeShellViewProps = {
   googleAuthEnabled: boolean;

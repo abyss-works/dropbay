@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const TURNSTILE_SCRIPT_SRC =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
@@ -51,6 +51,7 @@ function loadTurnstileScript(): Promise<void> {
       existing.addEventListener(
         "error",
         () => {
+          existing.remove();
           turnstileScriptPromise = null;
           reject(new Error("Failed to load Turnstile script"));
         },
@@ -65,6 +66,7 @@ function loadTurnstileScript(): Promise<void> {
     script.defer = true;
     script.onload = () => resolve();
     script.onerror = () => {
+      script.remove();
       turnstileScriptPromise = null;
       reject(new Error("Failed to load Turnstile script"));
     };
@@ -90,6 +92,7 @@ export function TurnstileWidget({
   onTokenChange,
 }: TurnstileWidgetProps) {
   const normalizedSiteKey = siteKey.trim();
+  const [hasError, setHasError] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
   const onTokenChangeRef = useRef(onTokenChange);
@@ -107,24 +110,33 @@ export function TurnstileWidget({
 
     void loadTurnstileScript()
       .then(() => {
-        if (cancelled || !containerRef.current || !window.turnstile) {
+        if (cancelled || !containerRef.current) {
           return;
         }
+        if (!window.turnstile) {
+          setHasError(true);
+          onTokenChangeRef.current(null);
+          return;
+        }
+        setHasError(false);
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
           sitekey: normalizedSiteKey,
           callback: (token: string) => {
+            setHasError(false);
             onTokenChangeRef.current(token);
           },
           "expired-callback": () => {
             onTokenChangeRef.current(null);
           },
           "error-callback": () => {
+            setHasError(true);
             onTokenChangeRef.current(null);
           },
         });
       })
       .catch(() => {
         if (!cancelled) {
+          setHasError(true);
           onTokenChangeRef.current(null);
         }
       });
@@ -153,5 +165,14 @@ export function TurnstileWidget({
     return null;
   }
 
-  return <div ref={containerRef} className="flex justify-center pt-1" />;
+  return (
+    <div className="space-y-1.5 pt-1">
+      <div ref={containerRef} className="flex justify-center" />
+      {hasError && (
+        <p role="alert" className="text-center text-xs text-neutral-500">
+          보안 확인을 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.
+        </p>
+      )}
+    </div>
+  );
 }

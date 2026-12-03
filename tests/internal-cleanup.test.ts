@@ -103,4 +103,27 @@ describe("POST /api/internal/cleanup", () => {
     });
     expect(mockRunCleanupExpired).toHaveBeenCalledTimes(1);
   });
+
+  it("returns 500 with ok: false when cleanup reports failed items", async () => {
+    mockRunCleanupExpired.mockResolvedValue({
+      cleanedItems: 1,
+      failedItems: 1,
+      revokedShares: 0,
+    });
+
+    const req = new Request("http://localhost/api/internal/cleanup", {
+      method: "POST",
+      headers: { Authorization: "Bearer test-cron-secret-value" },
+    });
+    const res = await POST(req);
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      ok: false,
+      cleanedItems: 1,
+      failedItems: 1,
+      revokedShares: 0,
+    });
+    expect(mockRunCleanupExpired).toHaveBeenCalledTimes(1);
+  });
 });
