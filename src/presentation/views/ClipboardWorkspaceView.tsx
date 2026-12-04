@@ -149,16 +149,19 @@ export function ClipboardWorkspaceView({
   };
 
   const handleDragEnter = (event: DragEvent<HTMLElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
     dragDepthRef.current += 1;
     setIsDragging(true);
   };
 
   const handleDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
   };
 
   const handleDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (dragDepthRef.current === 0) return;
     event.preventDefault();
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
     if (dragDepthRef.current === 0) {
@@ -167,9 +170,10 @@ export function ClipboardWorkspaceView({
   };
 
   const handleDrop = (event: DragEvent<HTMLElement>) => {
-    event.preventDefault();
     dragDepthRef.current = 0;
     setIsDragging(false);
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
     if (event.dataTransfer.files.length > 0) {
       void uploadFiles(event.dataTransfer.files);
     }

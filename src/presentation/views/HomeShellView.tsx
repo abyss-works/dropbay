@@ -95,17 +95,24 @@ export function HomeShellView({
     }
   };
 
+  const turnstileBlocked = turnstileRequired && !anonDrop.turnstileToken;
+  const sendDropBlocked =
+    anonDrop.busy || Boolean(anonDrop.result) || turnstileBlocked;
+
   const handleSendDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (sendDropBlocked || !event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
     dragDepthRef.current += 1;
     setIsDragOver(true);
   };
 
   const handleSendDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (sendDropBlocked || !event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
   };
 
   const handleSendDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (dragDepthRef.current === 0) return;
     event.preventDefault();
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
     if (dragDepthRef.current === 0) {
@@ -114,17 +121,15 @@ export function HomeShellView({
   };
 
   const handleSendDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
     dragDepthRef.current = 0;
     setIsDragOver(false);
+    if (sendDropBlocked || !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
     const file = event.dataTransfer.files?.[0];
-    if (!file || anonDrop.busy) return;
-    if (turnstileRequired && !anonDrop.turnstileToken) return;
+    if (!file || sendDropBlocked) return;
     anonDrop.setMode("file");
     void anonDrop.submitFile(file);
   };
-
-  const turnstileBlocked = turnstileRequired && !anonDrop.turnstileToken;
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
@@ -141,10 +146,12 @@ export function HomeShellView({
             {error && (
               <span
                 role="alert"
+                aria-label={error}
                 title={error}
-                className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-medium text-[var(--state-err)]"
+                className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-medium text-[var(--state-err)]"
               >
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="max-w-[180px] truncate">{error}</span>
               </span>
             )}
             {googleAuthEnabled && (
