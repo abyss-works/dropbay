@@ -31,7 +31,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/dist/jobs ./dist/jobs
 COPY --from=builder --chown=nextjs:nodejs /app/drizzle ./drizzle
 
-USER nextjs
+USER 1001:1001
 EXPOSE 3000
 
 CMD ["node", "server.js"]
