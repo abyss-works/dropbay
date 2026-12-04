@@ -4,7 +4,7 @@ replicas: 1
 
 image:
   repository: ghcr.io/abyss-works/dropbay
-  tag: dev-0d69d6e
+  tag: dev-8a160b0
   pullPolicy: IfNotPresent
 
 command:
