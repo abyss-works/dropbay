@@ -1,16 +1,19 @@
 "use client";
 
 import {
+  AlertCircle,
+  ArrowUp,
   Check,
   ClipboardPaste,
+  CloudUpload,
   Copy,
   Download,
-  FileIcon,
-  FileUp,
+  Layers,
   LogOut,
-  Send,
+  Paperclip,
   Share2,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -23,14 +26,14 @@ import {
   type FormEvent,
 } from "react";
 import type { ItemDto } from "@/domain/schemas";
-import {
-  formatBytes,
-  formatRemainingTime,
-} from "@/features/clipboard/model/formatters";
+import { formatBytes } from "@/features/clipboard/model/formatters";
 import { useClipboardWorkspace } from "@/features/clipboard/service/useClipboardWorkspace";
+import { DropbayMark } from "../ui/BrandMark";
+import { FileKindIcon } from "../ui/FileKindIcon";
 import { IconButton } from "../ui/IconButton";
 import { ProgressBar } from "../ui/ProgressBar";
 import { cn } from "../ui/cn";
+import { formatCompactDuration } from "../ui/compactFormat";
 import { ShareModal } from "./ShareModal";
 
 type ClipboardWorkspaceViewProps = {
@@ -39,7 +42,9 @@ type ClipboardWorkspaceViewProps = {
 };
 
 /**
- * Icon-centric single-screen personal clipboard & direct file transfer workspace.
+ * Authenticated Swiss Tactile Drafting Surface workspace:
+ * minimal top rail, unified compose strip, hairline-divided item list,
+ * full-viewport drag overlay, and icon-only image lightbox.
  */
 export function ClipboardWorkspaceView({
   userEmail,
@@ -70,9 +75,11 @@ export function ClipboardWorkspaceView({
   const [isDragging, setIsDragging] = useState(false);
   const [previewItem, setPreviewItem] = useState<ItemDto | null>(null);
   const [shareItem, setShareItem] = useState<ItemDto | null>(null);
+  const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const usagePercent = quotaBytes > 0 ? (usedBytes / quotaBytes) * 100 : 0;
+  const userInitial = (userName.trim() || userEmail.trim() || "U")[0]?.toUpperCase() ?? "U";
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -118,6 +125,19 @@ export function ClipboardWorkspaceView({
     };
   }, [handleGlobalPaste]);
 
+  useEffect(() => {
+    if (!previewItem) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPreviewItem(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [previewItem]);
+
   const handleTextareaPaste = (
     event: ReactClipboardEvent<HTMLTextAreaElement>,
   ) => {
@@ -128,9 +148,32 @@ export function ClipboardWorkspaceView({
     }
   };
 
-  const handleDrop = (event: DragEvent<HTMLElement>) => {
+  const handleDragEnter = (event: DragEvent<HTMLElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragging(true);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+  };
+
+  const handleDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (dragDepthRef.current === 0) return;
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
+    dragDepthRef.current = 0;
     setIsDragging(false);
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
     if (event.dataTransfer.files.length > 0) {
       void uploadFiles(event.dataTransfer.files);
     }
@@ -138,10 +181,10 @@ export function ClipboardWorkspaceView({
 
   const statusColor =
     connectionStatus === "connected"
-      ? "bg-emerald-500"
+      ? "bg-[var(--state-ok)]"
       : connectionStatus === "connecting"
-        ? "bg-amber-400"
-        : "bg-rose-500";
+        ? "bg-[var(--state-warn)] animate-pulse"
+        : "bg-[var(--state-err)]";
 
   const statusLabel =
     connectionStatus === "connected"
@@ -152,45 +195,57 @@ export function ClipboardWorkspaceView({
 
   return (
     <main
-      onDragOver={(event) => {
-        event.preventDefault();
-        setIsDragging(true);
-      }}
-      onDragLeave={() => setIsDragging(false)}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={cn(
-        "mx-auto flex min-h-screen w-full max-w-xl flex-col px-4 py-4 transition-colors",
-        isDragging && "bg-neutral-100",
-      )}
+      className="relative flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
     >
-      <header className="sticky top-0 z-10 -mx-4 border-b border-neutral-200 bg-white/90 px-4 py-3 backdrop-blur-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+      {/* Full-viewport drag overlay */}
+      {isDragging && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-3 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--accent-signal)] bg-[var(--accent-signal-tint)]/85 backdrop-blur-xs"
+        >
+          <CloudUpload
+            className="h-16 w-16 text-[var(--accent-signal)]"
+            strokeWidth={1.5}
+          />
+        </div>
+      )}
+
+      {/* Minimal sticky top rail */}
+      <header className="sticky top-0 z-20 h-14 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 backdrop-blur-xs">
+        <div className="mx-auto flex h-full w-full max-w-2xl items-center justify-between gap-3 px-4">
+          <div className="flex items-center gap-2.5">
+            <DropbayMark className="h-[22px] w-[22px] shrink-0" />
             <span
               title={statusLabel}
               aria-label={statusLabel}
-              className={cn("h-2.5 w-2.5 shrink-0 rounded-full", statusColor)}
+              className={cn("h-2 w-2 shrink-0 rounded-full", statusColor)}
             />
-            <span className="truncate text-sm font-semibold text-neutral-900">
-              dropbay
-            </span>
-            <span
-              className="hidden truncate text-xs text-neutral-500 sm:inline"
-              title={userEmail}
-            >
-              {userName}
-            </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="w-28 sm:w-36">
-              <div className="mb-1 flex justify-between text-[11px] text-neutral-500">
-                <span>{formatBytes(usedBytes)}</span>
-                <span>{formatBytes(quotaBytes)}</span>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-16">
+                <ProgressBar percent={usagePercent} tone="neutral" />
               </div>
-              <ProgressBar percent={usagePercent} tone="neutral" />
+              <span className="font-mono text-[11px] tabular-nums text-[var(--ink-secondary)]">
+                {formatBytes(usedBytes)} / {formatBytes(quotaBytes)}
+              </span>
             </div>
+
+            <span
+              title={`${userName} · ${userEmail}`}
+              aria-label={`${userName} (${userEmail})`}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-white text-[11px] font-semibold text-[var(--ink-primary)] select-none"
+            >
+              {userInitial}
+            </span>
+
             <IconButton
+              variant="ghost"
               icon={<LogOut className="h-4 w-4" aria-hidden="true" />}
               label="로그아웃"
               onClick={() => void signOut()}
@@ -199,33 +254,33 @@ export function ClipboardWorkspaceView({
         </div>
       </header>
 
-      <section className="mt-4 space-y-3">
+      {/* Unified compose strip */}
+      <section className="mx-auto w-full max-w-2xl space-y-3 px-4 pt-5">
         <form
           onSubmit={(event) => void handleSubmit(event)}
-          className="rounded-2xl border border-neutral-200 bg-white p-3 shadow-xs"
+          className="rounded-xl border border-[var(--border-hairline)] bg-white px-3.5 py-2.5 transition-colors focus-within:border-[var(--accent-signal)]"
         >
-          <textarea
-            rows={2}
-            value={draftText}
-            onChange={(event) => setDraftText(event.target.value)}
-            onPaste={handleTextareaPaste}
-            onKeyDown={(event) => {
-              if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-                event.preventDefault();
-                if (draftText.trim()) {
-                  void submitText(draftText).then((ok) => {
-                    if (ok) setDraftText("");
-                  });
+          <div className="flex items-end gap-2">
+            <textarea
+              rows={2}
+              value={draftText}
+              onChange={(event) => setDraftText(event.target.value)}
+              onPaste={handleTextareaPaste}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                  event.preventDefault();
+                  if (draftText.trim()) {
+                    void submitText(draftText).then((ok) => {
+                      if (ok) setDraftText("");
+                    });
+                  }
                 }
-              }
-            }}
-            placeholder="텍스트 붙여넣기 또는 파일 드롭 (Ctrl+V)"
-            aria-label="클립보드 텍스트 입력"
-            className="w-full resize-none bg-transparent text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none"
-          />
+              }}
+              aria-label="클립보드 텍스트 입력"
+              className="min-w-0 flex-1 resize-none bg-transparent py-1 text-sm leading-relaxed text-[var(--ink-primary)] focus:outline-none"
+            />
 
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-neutral-100 pt-2">
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1 pb-0.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -239,37 +294,43 @@ export function ClipboardWorkspaceView({
                 }}
               />
               <IconButton
-                icon={<FileUp className="h-4 w-4" aria-hidden="true" />}
-                label="파일 선택"
+                variant="ghost"
+                icon={<Paperclip className="h-4 w-4" aria-hidden="true" />}
+                label="파일 첨부"
                 onClick={() => fileInputRef.current?.click()}
               />
               <IconButton
+                variant="ghost"
                 icon={<ClipboardPaste className="h-4 w-4" aria-hidden="true" />}
                 label="클립보드 붙여넣기"
                 onClick={() => void pasteFromClipboard()}
               />
+              <IconButton
+                type="submit"
+                variant="signal"
+                disabled={!draftText.trim()}
+                icon={<ArrowUp className="h-4 w-4" aria-hidden="true" />}
+                label="텍스트 전송"
+              />
             </div>
-
-            <IconButton
-              type="submit"
-              tone="primary"
-              disabled={!draftText.trim()}
-              icon={<Send className="h-4 w-4" aria-hidden="true" />}
-              label="텍스트 전송"
-            />
           </div>
         </form>
 
         {uploadProgress !== null && (
-          <div className="flex items-center gap-3 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5">
-            <div className="min-w-0 flex-1">
-              <div className="mb-1 flex items-center justify-between text-xs text-neutral-600">
-                <span className="truncate font-medium">{uploadingName}</span>
-                <span>{uploadProgress}%</span>
+          <div className="flex items-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-white px-3.5 py-2.5">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="truncate font-medium text-[var(--ink-primary)]">
+                  {uploadingName}
+                </span>
+                <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-secondary)]">
+                  {uploadProgress}%
+                </span>
               </div>
-              <ProgressBar percent={uploadProgress} />
+              <ProgressBar percent={uploadProgress} tone="accent" />
             </div>
             <IconButton
+              variant="ghost"
               icon={<X className="h-4 w-4" aria-hidden="true" />}
               label="업로드 취소"
               onClick={cancelUpload}
@@ -280,14 +341,18 @@ export function ClipboardWorkspaceView({
         {errorMessage && (
           <div
             role="alert"
-            className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-700"
+            className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-[var(--state-err)]"
           >
-            <span>{errorMessage}</span>
+            <div className="flex min-w-0 items-center gap-2">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{errorMessage}</span>
+            </div>
             <button
               type="button"
               onClick={clearError}
               aria-label="오류 닫기"
-              className="rounded p-1 hover:bg-rose-100"
+              title="오류 닫기"
+              className="rounded p-1 hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-signal)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -295,143 +360,194 @@ export function ClipboardWorkspaceView({
         )}
       </section>
 
-      <section className="mt-4 flex-1 space-y-2.5 pb-8">
+      {/* Hairline-divided item list */}
+      <section className="mx-auto w-full max-w-2xl flex-1 px-4 py-4 pb-10">
         {loading ? (
-          <div className="py-12 text-center text-xs text-neutral-400">
-            불러오는 중...
+          <div className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-white">
+            {[0, 1, 2].map((index) => (
+              <div
+                key={index}
+                className="flex items-center justify-between gap-4 px-4 py-4"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="h-10 w-10 shrink-0 animate-pulse rounded-lg bg-[var(--bg-well)]" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="h-3.5 w-2/3 animate-pulse rounded bg-[var(--bg-well)]" />
+                    <div className="h-2.5 w-1/4 animate-pulse rounded bg-[var(--bg-well)]/70" />
+                  </div>
+                </div>
+                <div className="flex gap-1.5">
+                  <div className="h-8 w-8 animate-pulse rounded-lg bg-[var(--bg-well)]/70" />
+                  <div className="h-8 w-8 animate-pulse rounded-lg bg-[var(--bg-well)]/70" />
+                </div>
+              </div>
+            ))}
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-neutral-200 py-12 text-center text-xs text-neutral-400">
-            전송된 항목이 없습니다.
+          <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-[var(--border-hairline)] py-16">
+            <Layers
+              className="h-9 w-9 text-[var(--ink-muted)]"
+              strokeWidth={1.4}
+              aria-hidden="true"
+            />
+            <div className="flex items-center gap-2">
+              <IconButton
+                variant="solid"
+                icon={<ClipboardPaste className="h-4 w-4" aria-hidden="true" />}
+                label="클립보드 붙여넣기"
+                onClick={() => void pasteFromClipboard()}
+              />
+              <IconButton
+                variant="solid"
+                icon={<Upload className="h-4 w-4" aria-hidden="true" />}
+                label="파일 업로드"
+                onClick={() => fileInputRef.current?.click()}
+              />
+            </div>
           </div>
         ) : (
-          items.map((item) => (
-            <article
-              key={item.id}
-              className="rounded-2xl border border-neutral-200 bg-white p-3.5 shadow-2xs"
-            >
-              {item.kind === "text" ? (
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="line-clamp-4 whitespace-pre-wrap break-words text-sm text-neutral-900">
-                      {item.textBody}
-                    </p>
-                    <p className="mt-1.5 text-[11px] text-neutral-400">
-                      {formatBytes(item.sizeBytes)} ·{" "}
-                      {formatRemainingTime(item.expiresAt)}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <IconButton
-                      icon={
-                        copiedItemId === item.id ? (
-                          <Check
-                            className="h-4 w-4 text-emerald-600"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Copy className="h-4 w-4" aria-hidden="true" />
-                        )
-                      }
-                      label="복사"
-                      onClick={() => void copyItemText(item)}
-                    />
-                    <IconButton
-                      icon={<Share2 className="h-4 w-4" aria-hidden="true" />}
-                      label="공유"
-                      onClick={() => setShareItem(item)}
-                    />
-                    <IconButton
-                      icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
-                      label="삭제"
-                      tone="danger"
-                      onClick={() => void deleteItem(item.id)}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
-                    {item.isInlinePreview ? (
-                      <button
-                        type="button"
-                        onClick={() => setPreviewItem(item)}
-                        className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100"
-                        aria-label={`${item.fileName ?? "이미지"} 미리보기`}
-                      >
-                        <img
-                          src={`/api/items/${encodeURIComponent(item.id)}/download?inline=1&redirect=1`}
-                          alt={item.fileName ?? "미리보기"}
-                          className="h-full w-full object-cover"
-                        />
-                      </button>
-                    ) : (
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-                        <FileIcon className="h-5 w-5" aria-hidden="true" />
-                      </div>
-                    )}
+          <div className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-white">
+            {items.map((item) => (
+              <article
+                key={item.id}
+                className="px-4 py-3.5 transition-colors hover:bg-[var(--bg-canvas)]/45"
+              >
+                {item.kind === "text" ? (
+                  <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-neutral-900">
-                        {item.fileName ?? "파일"}
+                      <p className="line-clamp-4 text-sm leading-relaxed whitespace-pre-wrap break-words text-[var(--ink-primary)]">
+                        {item.textBody}
                       </p>
-                      <p className="mt-0.5 text-[11px] text-neutral-400">
-                        {formatBytes(item.sizeBytes)} ·{" "}
-                        {formatRemainingTime(item.expiresAt)}
-                      </p>
+                      <div className="mt-1.5 flex items-center gap-3 font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
+                        <span>{formatBytes(item.sizeBytes)}</span>
+                        <span>{formatCompactDuration(item.expiresAt)}</span>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <IconButton
+                        variant="ghost"
+                        icon={
+                          copiedItemId === item.id ? (
+                            <Check
+                              className="h-4 w-4 text-[var(--state-ok)]"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Copy className="h-4 w-4" aria-hidden="true" />
+                          )
+                        }
+                        label={copiedItemId === item.id ? "복사됨" : "복사"}
+                        onClick={() => void copyItemText(item)}
+                      />
+                      <IconButton
+                        variant="ghost"
+                        icon={<Share2 className="h-4 w-4" aria-hidden="true" />}
+                        label="공유"
+                        onClick={() => setShareItem(item)}
+                      />
+                      <IconButton
+                        variant="danger"
+                        icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                        label="삭제"
+                        onClick={() => void deleteItem(item.id)}
+                      />
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <IconButton
-                      icon={<Download className="h-4 w-4" aria-hidden="true" />}
-                      label="다운로드"
-                      onClick={() => void downloadItem(item.id)}
-                    />
-                    <IconButton
-                      icon={<Share2 className="h-4 w-4" aria-hidden="true" />}
-                      label="공유"
-                      onClick={() => setShareItem(item)}
-                    />
-                    <IconButton
-                      icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
-                      label="삭제"
-                      tone="danger"
-                      onClick={() => void deleteItem(item.id)}
-                    />
+                ) : (
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      {item.isInlinePreview ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewItem(item)}
+                          aria-label={`${item.fileName ?? "이미지"} 미리보기`}
+                          title={`${item.fileName ?? "이미지"} 미리보기`}
+                          className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-well)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-signal)]"
+                        >
+                          <img
+                            src={`/api/items/${encodeURIComponent(item.id)}/download?inline=1&redirect=1`}
+                            alt={item.fileName ?? "preview"}
+                            className="h-full w-full object-cover"
+                          />
+                        </button>
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-well)]/80 text-[var(--ink-secondary)]">
+                          <FileKindIcon
+                            mimeType={item.mimeType}
+                            fileName={item.fileName}
+                            className="h-5 w-5"
+                          />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[var(--ink-primary)]">
+                          {item.fileName ?? "file"}
+                        </p>
+                        <div className="mt-0.5 flex items-center gap-3 font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
+                          <span>{formatBytes(item.sizeBytes)}</span>
+                          <span>{formatCompactDuration(item.expiresAt)}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <IconButton
+                        variant="ghost"
+                        icon={<Download className="h-4 w-4" aria-hidden="true" />}
+                        label="다운로드"
+                        onClick={() => void downloadItem(item.id)}
+                      />
+                      <IconButton
+                        variant="ghost"
+                        icon={<Share2 className="h-4 w-4" aria-hidden="true" />}
+                        label="공유"
+                        onClick={() => setShareItem(item)}
+                      />
+                      <IconButton
+                        variant="danger"
+                        icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+                        label="삭제"
+                        onClick={() => void deleteItem(item.id)}
+                      />
+                    </div>
                   </div>
-                </div>
-              )}
-            </article>
-          ))
+                )}
+              </article>
+            ))}
+          </div>
         )}
       </section>
 
-      {previewItem && (
+      {/* Minimal dark image lightbox */}
+      {previewItem && previewItem.isInlinePreview && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={previewItem.fileName ?? "이미지 미리보기"}
           onClick={() => setPreviewItem(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#18181B]/90 p-4 backdrop-blur-xs"
         >
           <div
             onClick={(event) => event.stopPropagation()}
-            className="relative max-h-[90vh] max-w-3xl overflow-hidden rounded-2xl bg-neutral-950 p-2"
+            className="relative flex max-h-[90vh] max-w-4xl flex-col items-center gap-3"
           >
-            <div className="mb-2 flex items-center justify-between px-2 text-xs text-neutral-300">
-              <span className="truncate">{previewItem.fileName}</span>
-              <div className="flex items-center gap-2">
+            <div className="flex w-full items-center justify-between gap-4 text-xs text-white/80">
+              <span className="truncate font-mono">{previewItem.fileName}</span>
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => void downloadItem(previewItem.id)}
-                  className="rounded-md bg-white/10 px-2 py-1 hover:bg-white/20"
+                  aria-label="다운로드"
+                  title="다운로드"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-signal)]"
                 >
-                  다운로드
+                  <Download className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreviewItem(null)}
                   aria-label="미리보기 닫기"
-                  className="rounded-md p-1 hover:bg-white/20"
+                  title="미리보기 닫기"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-signal)]"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -439,8 +555,8 @@ export function ClipboardWorkspaceView({
             </div>
             <img
               src={`/api/items/${encodeURIComponent(previewItem.id)}/download?inline=1&redirect=1`}
-              alt={previewItem.fileName ?? "이미지 미리보기"}
-              className="max-h-[80vh] max-w-full rounded-lg object-contain"
+              alt={previewItem.fileName ?? "preview"}
+              className="max-h-[80vh] max-w-full rounded-xl object-contain"
             />
           </div>
         </div>

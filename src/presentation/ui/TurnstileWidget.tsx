@@ -1,5 +1,6 @@
 "use client";
 
+import { ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 const TURNSTILE_SCRIPT_SRC =
@@ -166,12 +167,18 @@ export function TurnstileWidget({
   }
 
   return (
-    <div className="space-y-1.5 pt-1">
+    <div className="flex flex-col items-center gap-1.5 pt-1">
       <div ref={containerRef} className="flex justify-center" />
       {hasError && (
-        <p role="alert" className="text-center text-xs text-neutral-500">
-          보안 확인을 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.
-        </p>
+        <div
+          role="alert"
+          aria-label="Turnstile 보안 확인 오류 — 새로고침 필요"
+          title="Turnstile 보안 확인 오류 — 새로고침 필요"
+          className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-medium text-[var(--state-err)]"
+        >
+          <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Turnstile</span>
+        </div>
       )}
     </div>
   );
